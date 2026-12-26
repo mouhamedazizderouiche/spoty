@@ -1,0 +1,330 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Download,
+  Play,
+  Shuffle,
+  Trash2,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
+import type { Artist, Track, ViewRoute } from '../types/music';
+import {
+  FALLBACK_ARTWORK,
+  getArtistWithTracks,
+  getPlaylistTracks,
+  getTrendingTracks,
+} from '../services/audiusApi';
+import { usePlayer } from '../context/PlayerContext';
+import { useLibrary } from '../context/LibraryContext';
+import { extractDominantColor } from '../utils/colorExtract';
+import { TrackRow } from '../components/TrackRow';
+
+interface DetailViewProps {
+  route: Exclude<ViewRoute, { kind: 'home' | 'search' | 'library' }>;
+  onBack: () => void;
+}
+
+export function DetailView({ route, onBack }: DetailViewProps) {
+  const { playTrack, toggleShuffle, shuffle } = usePlayer();
+  const {
+    likedTracks,
+    downloadedTracks,
+    importedTracks,
+    recentlyPlayed,
+    playlists,
+    startPlaylistDownload,
+    deleteUserPlaylist,
+    removeTrackFromPlaylist,
+    isArtistSaved,
+    toggleSaveArtist,
+  } = useLibrary();
+
+  const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
+  const [artwork, setArtwork] = useState(FALLBACK_ARTWORK);
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [artistObj, setArtistObj] = useState<Artist | null>(null);
+  const [headerHex, setHeaderHex] = useState('#244d34');
+  const [loading, setLoading] = useState(false);
+
+  const localPlaylist =
+    route.kind === 'playlist' && route.isLocal
+      ? playlists.find((p) => p.id === route.playlistId)
+      : undefined;
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+
+    if (route.kind === 'collection') {
+      setLoading(false);
+      if (route.collection === 'liked') {
+        setTitle('Liked Songs');
+        setSubtitle(`${likedTracks.length} songs`);
+        setTracks(likedTracks);
+        setHeaderHex('#3e2396');
+      } else if (route.collection === 'downloads') {
+        setTitle('Downloads');
+        setSubtitle(`${downloadedTracks.length} offline songs`);
+        setTracks(downloadedTracks);
+        setHeaderHex('#0b5c42');
+      } else if (route.collection === 'imported') {
+        setTitle('Imported Songs');
+        setSubtitle(`${importedTracks.length} local files`);
+        setTracks(importedTracks);
+        setHeaderHex('#1e3264');
+      } else {
+        setTitle('Recently Played');
+        setSubtitle(`${recentlyPlayed.length} songs`);
+        setTracks(recentlyPlayed);
+        setHeaderHex('#5b2349');
+      }
+      return;
+    }
+
+    if (route.kind === 'genre') {
+      setTitle(route.genre.label);
+      setSubtitle('Trending in genre');
+      setHeaderHex(route.genre.color);
+      setLoading(true);
+      getTrendingTracks(route.genre.query, 25, ctrl.signal)
+        .then((res) => {
+          setTracks(res);
+          if (res[0]?.artwork) setArtwork(res[0].artwork);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setLoading(false);
+        });
+      return () => ctrl.abort();
+    }
+
+    if (route.kind === 'playlist') {
+      if (route.isLocal) {
+        const pl = localPlaylist || route.initialPlaylist;
+        setTitle(pl?.name || 'Playlist');
+        setSubtitle(`By You • ${pl?.tracks.length || 0} songs`);
+        setArtwork(pl?.artwork || pl?.tracks[0]?.artwork || FALLBACK_ARTWORK);
+        setTracks(pl?.tracks || []);
+        setLoading(false);
+        return;
+      }
+
+      const init = route.initialPlaylist;
+      setTitle(init?.name || 'Playlist');
+      setSubtitle(`By ${init?.creator || 'Audius'}`);
+      setArtwork(init?.artwork || FALLBACK_ARTWORK);
+      setLoading(true);
+      getPlaylistTracks(route.playlistId, ctrl.signal)
+        .then((res) => {
+          setTracks(res);
+          setSubtitle(`By ${init?.creator || 'Audius'} • ${res.length} songs`);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setLoading(false);
+        });
+      return () => ctrl.abort();
+    }
+
+    if (route.kind === 'artist') {
+      const init = route.initialArtist;
+      if (init) {
+        setArtistObj(init);
+        setTitle(init.name);
+        setArtwork(init.avatar || FALLBACK_ARTWORK);
+      }
+      setLoading(true);
+      getArtistWithTracks(route.artistId, ctrl.signal)
+        .then(({ artist, tracks: list }) => {
+          setArtistObj(artist);
+          setTitle(artist.name);
+          setSubtitle(`${artist.followerCount?.toLocaleString() || 0} followers`);
+          setArtwork(artist.avatar || FALLBACK_ARTWORK);
+          setTracks(list);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setLoading(false);
+        });
+      return () => ctrl.abort();
+    }
+  }, [
+    route,
+    likedTracks,
+    downloadedTracks,
+    importedTracks,
+    recentlyPlayed,
+    localPlaylist,
+  ]);
+
+  useEffect(() => {
+    if (route.kind === 'collection' || route.kind === 'genre') return;
+    let alive = true;
+    void extractDominantColor(artwork).then((hex) => {
+      if (alive) setHeaderHex(hex);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [artwork, route.kind]);
+
+  const handlePlayAll = () => {
+    if (tracks.length === 0) return;
+    const first = shuffle
+      ? tracks[Math.floor(Math.random() * tracks.length)]
+      : tracks[0];
+    void playTrack(first, tracks);
+  };
+
+  return (
+    <div className="min-h-full">
+      <div
+        style={{
+          background: `linear-gradient(180deg, ${headerHex} 0%, #121212 100%)`,
+        }}
+        className="px-4 pt-safe pb-6"
+      >
+        <div className="flex items-center justify-between py-2">
+          <button
+            type="button"
+            aria-label="Go back"
+            onClick={onBack}
+            className="w-10 h-10 rounded-full bg-black/40 flex items-center justify-center text-white active:scale-90 transition"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+
+          {route.kind === 'playlist' && route.isLocal && (
+            <button
+              type="button"
+              aria-label="Delete playlist"
+              onClick={() => {
+                void deleteUserPlaylist(route.playlistId);
+                onBack();
+              }}
+              className="w-10 h-10 rounded-full bg-black/40 flex items-center justify-center text-red-300"
+            >
+              <Trash2 className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 mt-2">
+          {route.kind !== 'collection' && (
+            <img
+              src={artwork || FALLBACK_ARTWORK}
+              alt={title}
+              className={`w-44 h-44 shadow-2xl object-cover bg-[#1f1f1f] ${
+                route.kind === 'artist' ? 'rounded-full' : 'rounded-[8px]'
+              }`}
+            />
+          )}
+          <div className="w-full sm:w-auto text-left space-y-1">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-white/75">
+              {route.kind === 'artist'
+                ? 'Artist'
+                : route.kind === 'genre'
+                  ? 'Genre'
+                  : 'Playlist'}
+            </p>
+            <h1 className="text-[28px] sm:text-[36px] font-extrabold tracking-tight leading-tight">
+              {title}
+            </h1>
+            <p className="text-sm text-[#d6d6d6]">{subtitle}</p>
+          </div>
+        </div>
+
+        {/* Action Bar */}
+        <div className="flex items-center justify-between mt-5">
+          <div className="flex items-center gap-3">
+            {tracks.length > 0 && (
+              <button
+                type="button"
+                aria-label="Download all tracks"
+                onClick={() => void startPlaylistDownload(tracks)}
+                className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition"
+              >
+                <Download className="w-4 h-4 text-[#1ed760]" />
+                <span>Download All</span>
+              </button>
+            )}
+
+            {artistObj && (
+              <button
+                type="button"
+                onClick={() => toggleSaveArtist(artistObj)}
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition ${
+                  isArtistSaved(artistObj.id)
+                    ? 'border-[#1ed760] text-[#1ed760]'
+                    : 'border-white/40 text-white'
+                }`}
+              >
+                {isArtistSaved(artistObj.id) ? (
+                  <>
+                    <UserCheck className="w-4 h-4" />
+                    <span>Following</span>
+                  </>
+                ) : (
+                  <>
+                    <UserPlus className="w-4 h-4" />
+                    <span>Follow</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label="Toggle shuffle"
+              onClick={toggleShuffle}
+              className={`w-11 h-11 flex items-center justify-center rounded-full ${
+                shuffle ? 'text-[#1ed760]' : 'text-[#b3b3b3]'
+              }`}
+            >
+              <Shuffle className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Play all"
+              onClick={handlePlayAll}
+              disabled={tracks.length === 0}
+              className="w-14 h-14 rounded-full bg-[#1ed760] text-black flex items-center justify-center shadow-xl active:scale-95 transition disabled:opacity-40"
+            >
+              <Play className="w-6 h-6 fill-black ml-0.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="py-12 flex justify-center">
+          <span className="w-7 h-7 border-2 border-[#1ed760]/30 border-t-[#1ed760] rounded-full animate-spin" />
+        </div>
+      ) : tracks.length === 0 ? (
+        <p className="text-sm text-[#b3b3b3] text-center py-12 px-6">
+          No songs here yet.
+        </p>
+      ) : (
+        <div className="pt-1">
+          {tracks.map((track, idx) => (
+            <TrackRow
+              key={`${track.id}-${idx}`}
+              track={track}
+              index={idx}
+              showIndex={true}
+              trackList={tracks}
+              onRemoveFromPlaylist={
+                route.kind === 'playlist' && route.isLocal
+                  ? () => void removeTrackFromPlaylist(route.playlistId, track.id)
+                  : undefined
+              }
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

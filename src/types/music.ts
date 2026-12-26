@@ -1,0 +1,52 @@
+export interface Track {
+  id: string;
+  title: string;
+  artist: string;
+  artistId?: string;
+  artwork: string;
+  duration: number;
+  genre?: string;
+  playCount?: number;
+  source: 'audius' | 'local';
+  streamUrl?: string;
+}
+
+export interface Playlist {
+  id: string;
+  name: string;
+  description?: string;
+  artwork: string;
+  creator?: string;
+  tracks: Track[];
+  isLocal?: boolean;
+  createdAt?: number;
+}
+
+export interface Artist {
+  id: string;
+  name: string;
+  handle: string;
+  avatar: string;
+  followerCount?: number;
+  trackCount?: number;
+}
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export type SleepTimerOption = null | 15 | 30 | 45 | 60 | 'end';
+
+export interface GenreCard {
+  id: string;
+  label: string;
+  query: string;
+  color: string;
+}
+
+export type ViewRoute =
+  | { kind: 'home' }
+  | { kind: 'search' }
+  | { kind: 'library' }
+  | { kind: 'playlist'; playlistId: string; isLocal?: boolean; initialPlaylist?: Playlist }
+  | { kind: 'artist'; artistId: string; initialArtist?: Artist }
+  | { kind: 'collection'; collection: 'liked' | 'downloads' | 'imported' | 'recent' }
+  | { kind: 'genre'; genre: GenreCard };
