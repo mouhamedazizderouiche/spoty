@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownCircle,
   ChevronDown,
+  Disc3,
   Download,
   Gauge,
   Heart,
@@ -24,11 +25,12 @@ import { useLibrary } from '../context/LibraryContext';
 import { extractDominantColor } from '../utils/colorExtract';
 import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
-import type { SleepTimerOption } from '../types/music';
+import type { SleepTimerOption, ViewRoute } from '../types/music';
 
 interface NowPlayingSheetProps {
   isOpen: boolean;
   onClose: () => void;
+  onNavigate?: (route: ViewRoute) => void;
 }
 
 const SLEEP_OPTIONS: { label: string; value: SleepTimerOption }[] = [
@@ -42,7 +44,7 @@ const SLEEP_OPTIONS: { label: string; value: SleepTimerOption }[] = [
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
-export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
+export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheetProps) {
   const {
     currentTrack,
     isPlaying,
@@ -79,12 +81,15 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
     exportDownload,
   } = useLibrary();
 
-  const [bgHex, setBgHex] = useState('#2a2a2a');
+  const [bgHex, setBgHex] = useState('#242424');
   const [subPanel, setSubPanel] = useState<'none' | 'queue' | 'sleep' | 'speed'>('none');
+  const [dragY, setDragY] = useState(0);
+  const touchStartYRef = useRef<number | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!currentTrack?.artwork) {
-      setBgHex('#2a2a2a');
+      setBgHex('#242424');
       return;
     }
     let alive = true;
@@ -103,16 +108,53 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
   const progress = downloadProgress[currentTrack.id];
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if ((scrollContainerRef.current?.scrollTop || 0) <= 0) {
+      touchStartYRef.current = e.touches[0].clientY;
+    } else {
+      touchStartYRef.current = null;
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (touchStartYRef.current === null) return;
+    const delta = e.touches[0].clientY - touchStartYRef.current;
+    if (delta > 0) {
+      setDragY(delta);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 110) {
+      setDragY(0);
+      onClose();
+    } else {
+      setDragY(0);
+    }
+    touchStartYRef.current = null;
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col spoty-sheet overflow-y-auto"
+      ref={scrollContainerRef}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      className="fixed inset-0 z-50 flex flex-col spoty-sheet overflow-y-auto animate-sheet-up"
       style={{
-        background: `linear-gradient(180deg, ${bgHex} 0%, #121212 72%, #121212 100%)`,
+        background: `radial-gradient(circle at 50% 18%, ${bgHex} 0%, #161616 58%, #121212 100%)`,
+        transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+        transition: dragY > 0 ? 'none' : 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)',
       }}
     >
-      <div className="flex flex-col flex-1 w-full max-w-lg mx-auto px-6 pt-safe pb-safe justify-between min-h-full">
+      <div className="flex flex-col flex-1 w-full max-w-lg mx-auto px-6 pt-safe pb-safe">
+        {/* Subtle iOS swipe pill */}
+        <div className="flex justify-center pt-1 pb-1">
+          <div className="w-10 h-1 rounded-full bg-white/25" />
+        </div>
+
         {/* Top bar */}
-        <header className="flex items-center justify-between py-2">
+        <header className="flex items-center justify-between py-1">
           <button
             type="button"
             aria-label="Close now playing"
@@ -123,11 +165,15 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
           </button>
 
           <div className="text-center min-w-0 px-2">
-            <p className="text-[11px] uppercase tracking-widest text-white/75 font-semibold">
-              {isOfflineSource ? 'Playing Offline' : 'Playing from Spoty'}
+            <p className="text-[10.5px] uppercase tracking-[0.14em] text-white/75 font-semibold">
+              {isOfflineSource
+                ? 'Playing Offline'
+                : currentTrack.isPreview
+                  ? '30s Preview • Global Catalog'
+                  : 'Playing Full Track'}
             </p>
-            <p className="text-xs font-bold text-white truncate">
-              {currentTrack.genre || 'Music'}
+            <p className="text-[12.5px] font-bold text-white truncate">
+              {currentTrack.album || currentTrack.genre || 'Spoty'}
             </p>
           </div>
 
@@ -143,9 +189,15 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
           </button>
         </header>
 
-        {/* Album Art */}
-        <div className="my-4 flex items-center justify-center">
-          <div className="w-full max-w-[340px] aspect-square rounded-[8px] overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.6)] bg-[#1f1f1f]">
+        {/* Breathing Spotify Album Art */}
+        <div className="my-5 flex items-center justify-center">
+          <div
+            className={`w-full max-w-[350px] aspect-square rounded-[10px] overflow-hidden bg-[#1f1f1f] transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+              isPlaying
+                ? 'scale-100 shadow-[0_24px_70px_rgba(0,0,0,0.68)]'
+                : 'scale-[0.88] opacity-90 shadow-[0_10px_30px_rgba(0,0,0,0.45)]'
+            }`}
+          >
             <img
               src={currentTrack.artwork || FALLBACK_ARTWORK}
               alt={currentTrack.title}
@@ -155,25 +207,36 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
         </div>
 
         {/* Track Title, Artist, Like & Download */}
-        <div className="space-y-5 pb-4">
+        <div className="space-y-5 pb-6">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <h2 className="text-[22px] font-bold text-white truncate leading-tight">
+              <h2 className="text-[22px] font-bold text-white truncate leading-tight tracking-tight">
                 {currentTrack.title}
               </h2>
-              <div className="flex items-center gap-1.5 mt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentTrack.artistId && onNavigate) {
+                    onClose();
+                    onNavigate({ kind: 'artist', artistId: currentTrack.artistId });
+                  }
+                }}
+                className="flex items-center gap-1.5 mt-0.5 text-left hover:underline"
+              >
                 {isOfflineSource && <WifiOff className="w-3.5 h-3.5 text-[#1ed760] shrink-0" />}
-                <p className="text-[15px] text-[#b3b3b3] truncate">{currentTrack.artist}</p>
-              </div>
+                <p className="text-[15px] text-white/75 truncate font-medium">
+                  {currentTrack.artist}
+                </p>
+              </button>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-0.5 shrink-0">
               {downloaded ? (
                 <button
                   type="button"
                   aria-label="Save MP3 to Files"
                   onClick={() => void exportDownload(currentTrack.id)}
-                  title="Save MP3 to iPhone Files"
+                  title="Save audio to iPhone Files"
                   className="w-11 h-11 flex items-center justify-center rounded-full text-[#1ed760] hover:bg-white/10 active:scale-90 transition"
                 >
                   <ArrowDownCircle className="w-6 h-6" />
@@ -183,10 +246,12 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
                   type="button"
                   aria-label="Download for offline"
                   onClick={() => void startDownload(currentTrack)}
-                  className="w-11 h-11 flex items-center justify-center rounded-full text-white hover:bg-white/10 active:scale-90 transition"
+                  className="w-11 h-11 flex items-center justify-center rounded-full text-white/90 hover:text-white hover:bg-white/10 active:scale-90 transition"
                 >
                   {progress !== undefined ? (
-                    <span className="text-xs font-bold text-[#1ed760]">{progress}%</span>
+                    <span className="text-xs font-bold text-[#1ed760] tabular-nums">
+                      {progress}%
+                    </span>
                   ) : (
                     <Download className="w-5 h-5" />
                   )}
@@ -200,7 +265,9 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
                 className="w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/10 active:scale-90 transition"
               >
                 <Heart
-                  className={`w-6 h-6 ${liked ? 'fill-[#1ed760] text-[#1ed760]' : 'text-white'}`}
+                  className={`w-6 h-6 transition-transform ${
+                    liked ? 'fill-[#1ed760] text-[#1ed760] animate-heart-pop' : 'text-white'
+                  }`}
                 />
               </button>
             </div>
@@ -219,7 +286,7 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
               aria-label="Seek track position"
               min={0}
               max={duration || 1}
-              step={0.5}
+              step={0.25}
               value={Math.min(currentTime, duration || 1)}
               onChange={(e) => seek(Number(e.target.value))}
               style={
@@ -230,23 +297,26 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
               }
               className="spoty-range w-full"
             />
-            <div className="flex justify-between text-[11px] text-[#b3b3b3] mt-1 tabular-nums">
+            <div className="flex justify-between text-[11px] font-medium text-white/65 mt-0.5 tabular-nums">
               <span>{formatDuration(currentTime)}</span>
               <span>{formatDuration(duration)}</span>
             </div>
           </div>
 
           {/* Primary Playback Controls */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between pt-1">
             <button
               type="button"
               aria-label="Toggle shuffle"
               onClick={toggleShuffle}
-              className={`w-11 h-11 flex items-center justify-center rounded-full active:scale-90 transition ${
-                shuffle ? 'text-[#1ed760]' : 'text-[#b3b3b3] hover:text-white'
+              className={`relative w-11 h-11 flex items-center justify-center rounded-full active:scale-90 transition ${
+                shuffle ? 'text-[#1ed760]' : 'text-white/70 hover:text-white'
               }`}
             >
               <Shuffle className="w-5 h-5" />
+              {shuffle && (
+                <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1ed760]" />
+              )}
             </button>
 
             <button
@@ -262,7 +332,7 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
               type="button"
               aria-label={isPlaying ? 'Pause' : 'Play'}
               onClick={() => void togglePlay()}
-              className="w-16 h-16 rounded-full bg-white text-black flex items-center justify-center shadow-xl active:scale-95 transition"
+              className="w-[66px] h-[66px] rounded-full bg-white text-black flex items-center justify-center shadow-[0_8px_28px_rgba(0,0,0,0.45)] active:scale-92 hover:scale-105 transition"
             >
               {isLoading ? (
                 <span className="w-6 h-6 border-2 border-black/30 border-t-black rounded-full animate-spin" />
@@ -286,11 +356,14 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
               type="button"
               aria-label="Cycle repeat"
               onClick={cycleRepeat}
-              className={`w-11 h-11 flex items-center justify-center rounded-full active:scale-90 transition ${
-                repeat !== 'off' ? 'text-[#1ed760]' : 'text-[#b3b3b3] hover:text-white'
+              className={`relative w-11 h-11 flex items-center justify-center rounded-full active:scale-90 transition ${
+                repeat !== 'off' ? 'text-[#1ed760]' : 'text-white/70 hover:text-white'
               }`}
             >
               {repeat === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
+              {repeat !== 'off' && (
+                <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1ed760]" />
+              )}
             </button>
           </div>
 
@@ -300,7 +373,7 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
               type="button"
               aria-label="Playback speed"
               onClick={() => setSubPanel(subPanel === 'speed' ? 'none' : 'speed')}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#b3b3b3] hover:text-white px-2.5 py-2 rounded-full bg-white/5"
+              className="flex items-center gap-1.5 text-xs font-semibold text-white/80 hover:text-white px-3 py-2 rounded-full bg-white/10 active:scale-95 transition"
             >
               <Gauge className="w-4 h-4" />
               <span>{playbackRate}x</span>
@@ -310,10 +383,10 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
               <button
                 type="button"
                 onClick={() => void exportDownload(currentTrack.id)}
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#1ed760] px-3 py-2 rounded-full bg-[#1ed760]/10"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1ed760] px-3 py-2 rounded-full bg-[#1ed760]/15 active:scale-95 transition"
               >
                 <Share className="w-3.5 h-3.5" />
-                <span>Save MP3</span>
+                <span>Save to Files</span>
               </button>
             )}
 
@@ -321,13 +394,45 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
               type="button"
               aria-label="Open queue"
               onClick={() => setSubPanel(subPanel === 'queue' ? 'none' : 'queue')}
-              className={`flex items-center gap-1.5 text-xs font-semibold px-2.5 py-2 rounded-full bg-white/5 ${
-                subPanel === 'queue' ? 'text-[#1ed760]' : 'text-[#b3b3b3] hover:text-white'
+              className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-full bg-white/10 active:scale-95 transition ${
+                subPanel === 'queue' ? 'text-[#1ed760]' : 'text-white/80 hover:text-white'
               }`}
             >
               <ListMusic className="w-4 h-4" />
               <span>Queue ({queue.length})</span>
             </button>
+          </div>
+
+          {/* Spotify-style scrollable Track Info Card */}
+          <div className="mt-4 rounded-[12px] bg-[#1f1f1f]/90 border border-white/5 p-4 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white/70">
+              <Disc3 className="w-4 h-4 text-[#1ed760]" />
+              <span>Track Details</span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white truncate">{currentTrack.artist}</p>
+                <p className="text-xs text-[#b3b3b3] mt-0.5">
+                  {currentTrack.source === 'itunes'
+                    ? 'Global & Tunisian Catalog (30s High-Quality Preview)'
+                    : currentTrack.source === 'local'
+                      ? 'Imported Local Audio File (Full Length)'
+                      : 'Audius Open Music Catalog (Full Length)'}
+                </p>
+              </div>
+              {currentTrack.artistId && onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigate({ kind: 'artist', artistId: currentTrack.artistId! });
+                  }}
+                  className="px-3.5 py-1.5 rounded-full border border-white/30 text-xs font-bold text-white hover:bg-white/10 shrink-0"
+                >
+                  View Artist
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -335,11 +440,11 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
       {/* Sub-panels: Queue / Sleep Timer / Speed */}
       {subPanel !== 'none' && (
         <div
-          className="fixed inset-0 z-[60] bg-black/75 flex items-end justify-center"
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end justify-center animate-backdrop"
           onClick={() => setSubPanel('none')}
         >
           <div
-            className="w-full max-w-lg bg-[#1f1f1f] rounded-t-2xl p-5 pb-safe max-h-[70dvh] flex flex-col border-t border-white/10"
+            className="w-full max-w-lg bg-[#1f1f1f] rounded-t-2xl p-5 pb-safe max-h-[70dvh] flex flex-col border-t border-white/10 animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
@@ -374,10 +479,7 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
             {subPanel === 'queue' && (
               <div className="overflow-y-auto divide-y divide-white/5 mt-2">
                 {queue.map((t, idx) => (
-                  <div
-                    key={`${t.id}-${idx}`}
-                    className="flex items-center gap-3 py-2.5"
-                  >
+                  <div key={`${t.id}-${idx}`} className="flex items-center gap-3 py-2.5">
                     <button
                       type="button"
                       onClick={() => void playTrack(t, queue)}
@@ -424,7 +526,7 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
                       setSleepTimer(opt.value);
                       setSubPanel('none');
                     }}
-                    className={`w-full text-left px-3 py-3 rounded-lg flex items-center justify-between ${
+                    className={`w-full text-left px-3 py-3 rounded-lg flex items-center justify-between transition ${
                       sleepTimer === opt.value
                         ? 'bg-[#1ed760]/15 text-[#1ed760] font-semibold'
                         : 'text-white hover:bg-white/10'
@@ -447,7 +549,7 @@ export function NowPlayingSheet({ isOpen, onClose }: NowPlayingSheetProps) {
                       setPlaybackRate(rate);
                       setSubPanel('none');
                     }}
-                    className={`py-3 rounded-lg text-sm font-bold ${
+                    className={`py-3 rounded-lg text-sm font-bold transition ${
                       playbackRate === rate
                         ? 'bg-[#1ed760] text-black'
                         : 'bg-[#282828] text-white hover:bg-[#333333]'

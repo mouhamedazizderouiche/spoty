@@ -55,6 +55,7 @@ function SpotyContent() {
       <NowPlayingSheet
         isOpen={nowPlayingOpen}
         onClose={() => setNowPlayingOpen(false)}
+        onNavigate={navigate}
       />
 
       <Toast toast={toast} />

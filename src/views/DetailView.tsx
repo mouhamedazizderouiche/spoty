@@ -11,10 +11,11 @@ import {
 import type { Artist, Track, ViewRoute } from '../types/music';
 import {
   FALLBACK_ARTWORK,
-  getArtistWithTracks,
   getPlaylistTracks,
   getTrendingTracks,
 } from '../services/audiusApi';
+import { getAnyArtistWithTracks } from '../services/musicCatalog';
+import { getTunisianHighlights, searchItunesTracks } from '../services/itunesApi';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { extractDominantColor } from '../utils/colorExtract';
@@ -84,10 +85,16 @@ export function DetailView({ route, onBack }: DetailViewProps) {
 
     if (route.kind === 'genre') {
       setTitle(route.genre.label);
-      setSubtitle('Trending in genre');
+      setSubtitle('Top tracks in genre');
       setHeaderHex(route.genre.color);
       setLoading(true);
-      getTrendingTracks(route.genre.query, 25, ctrl.signal)
+      const loader =
+        route.genre.id === 'tunisian'
+          ? getTunisianHighlights(ctrl.signal).then((r) => r.tracks)
+          : route.genre.id === 'arabic'
+            ? searchItunesTracks('Arabic', 25, 'TN', ctrl.signal).then((r) => r.tracks)
+            : getTrendingTracks(route.genre.query, 25, ctrl.signal);
+      loader
         .then((res) => {
           setTracks(res);
           if (res[0]?.artwork) setArtwork(res[0].artwork);
@@ -135,11 +142,15 @@ export function DetailView({ route, onBack }: DetailViewProps) {
         setArtwork(init.avatar || FALLBACK_ARTWORK);
       }
       setLoading(true);
-      getArtistWithTracks(route.artistId, ctrl.signal)
+      getAnyArtistWithTracks(route.artistId, ctrl.signal)
         .then(({ artist, tracks: list }) => {
           setArtistObj(artist);
           setTitle(artist.name);
-          setSubtitle(`${artist.followerCount?.toLocaleString() || 0} followers`);
+          setSubtitle(
+            artist.followerCount
+              ? `${artist.followerCount.toLocaleString()} followers`
+              : `${list.length} top songs`
+          );
           setArtwork(artist.avatar || FALLBACK_ARTWORK);
           setTracks(list);
           setLoading(false);

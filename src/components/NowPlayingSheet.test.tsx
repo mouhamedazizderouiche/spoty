@@ -87,7 +87,7 @@ describe('NowPlayingSheet', () => {
     render(<NowPlayingSheet isOpen={true} onClose={vi.fn()} />);
 
     expect(screen.getByText('Starboy Vibes')).toBeInTheDocument();
-    expect(screen.getByText('Synth Master')).toBeInTheDocument();
+    expect(screen.getAllByText('Synth Master').length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByLabelText('Pause'));
     expect(togglePlay).toHaveBeenCalledTimes(1);

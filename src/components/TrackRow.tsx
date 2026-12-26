@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ArrowDownCircle,
-  Check,
   Download,
   Heart,
   ListPlus,
@@ -56,8 +55,8 @@ export function TrackRow({
   return (
     <>
       <div
-        className={`group flex items-center gap-3 px-4 py-2 rounded-[6px] transition-colors active:bg-white/10 hover:bg-white/5 cursor-pointer ${
-          isActive ? 'bg-white/5' : ''
+        className={`group flex items-center gap-3 px-4 py-2 rounded-[6px] transition-colors duration-150 active:bg-white/10 hover:bg-white/[0.06] cursor-pointer ${
+          isActive ? 'bg-white/[0.05]' : ''
         }`}
         onClick={() => void playTrack(track, trackList)}
       >
@@ -75,7 +74,7 @@ export function TrackRow({
           </div>
         )}
 
-        <div className="relative w-12 h-12 rounded-[6px] overflow-hidden bg-[#282828] shrink-0">
+        <div className="relative w-12 h-12 rounded-[5px] overflow-hidden bg-[#242424] shrink-0 shadow-sm">
           <img
             src={track.artwork || FALLBACK_ARTWORK}
             alt={track.title}
@@ -83,7 +82,7 @@ export function TrackRow({
             className="w-full h-full object-cover"
           />
           {!showIndex && isActive && isPlaying && (
-            <div className="absolute inset-0 bg-black/50 flex items-end justify-center pb-2 gap-[2px]">
+            <div className="absolute inset-0 bg-black/55 flex items-end justify-center pb-2 gap-[2px]">
               <span className="w-[3px] h-3.5 bg-[#1ed760] rounded-full eq-bar-1" />
               <span className="w-[3px] h-3.5 bg-[#1ed760] rounded-full eq-bar-2" />
               <span className="w-[3px] h-3.5 bg-[#1ed760] rounded-full eq-bar-3" />
@@ -106,16 +105,21 @@ export function TrackRow({
                 aria-label="Downloaded"
               />
             )}
+            {track.isPreview && (
+              <span className="text-[9.5px] font-bold uppercase px-1.5 py-[1px] rounded-[3px] bg-white/10 text-[#b3b3b3] shrink-0">
+                30s
+              </span>
+            )}
             <p className="text-[13px] text-[#b3b3b3] truncate">{track.artist}</p>
           </div>
         </div>
 
         <div
-          className="flex items-center gap-1 shrink-0"
+          className="flex items-center gap-0.5 shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
           {progress !== undefined ? (
-            <span className="text-[11px] font-semibold text-[#1ed760] w-9 text-center">
+            <span className="text-[11px] font-semibold text-[#1ed760] w-9 text-center tabular-nums">
               {progress}%
             </span>
           ) : !downloaded ? (
@@ -123,7 +127,7 @@ export function TrackRow({
               type="button"
               aria-label={`Download ${track.title}`}
               onClick={() => void startDownload(track)}
-              className="w-10 h-10 flex items-center justify-center rounded-full text-[#b3b3b3] hover:text-white active:scale-95 transition"
+              className="w-10 h-10 flex items-center justify-center rounded-full text-[#b3b3b3] hover:text-white active:scale-90 transition"
             >
               <Download className="w-4 h-4" />
             </button>
@@ -137,7 +141,7 @@ export function TrackRow({
             type="button"
             aria-label={`More options for ${track.title}`}
             onClick={() => setMenuOpen(true)}
-            className="w-10 h-10 flex items-center justify-center rounded-full text-[#b3b3b3] hover:text-white active:scale-95 transition"
+            className="w-10 h-10 flex items-center justify-center rounded-full text-[#b3b3b3] hover:text-white active:scale-90 transition"
           >
             <MoreHorizontal className="w-5 h-5" />
           </button>
@@ -146,16 +150,19 @@ export function TrackRow({
 
       {menuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-end justify-center spoty-sheet"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center spoty-sheet animate-backdrop"
           onClick={() => {
             setMenuOpen(false);
             setPlaylistPickerOpen(false);
           }}
         >
           <div
-            className="w-full max-w-lg bg-[#1f1f1f] rounded-t-2xl p-4 pb-safe space-y-2 border-t border-white/10"
+            className="w-full max-w-lg bg-[#1f1f1f] rounded-t-2xl p-4 pb-safe space-y-2 border-t border-white/10 animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex justify-center pb-1">
+              <div className="w-9 h-1 rounded-full bg-white/20" />
+            </div>
             <div className="flex items-center gap-3 pb-3 border-b border-white/10">
               <img
                 src={track.artwork || FALLBACK_ARTWORK}
@@ -242,7 +249,7 @@ export function TrackRow({
                       className="w-full flex items-center gap-3 px-3 py-3 rounded-lg hover:bg-white/10 text-white"
                     >
                       <Share className="w-5 h-5 text-[#1ed760]" />
-                      <span>Save MP3 to iPhone Files</span>
+                      <span>Save Audio to iPhone Files</span>
                     </button>
                     <button
                       type="button"
@@ -292,7 +299,7 @@ export function TrackRow({
                 setMenuOpen(false);
                 setPlaylistPickerOpen(false);
               }}
-              className="w-full py-3 mt-2 rounded-full bg-white/10 text-sm font-semibold text-white"
+              className="w-full py-3 mt-2 rounded-full bg-white/10 text-sm font-semibold text-white active:scale-[0.98] transition"
             >
               Close
             </button>

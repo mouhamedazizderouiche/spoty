@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Heart, Pause, Play, SkipForward, Volume2, WifiOff } from 'lucide-react';
+import { Heart, Pause, Play, SkipBack, SkipForward, Volume2, WifiOff } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { extractDominantColor } from '../utils/colorExtract';
@@ -13,20 +13,22 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
   const {
     currentTrack,
     isPlaying,
+    isLoading,
     isOfflineSource,
     currentTime,
     duration,
     volume,
     togglePlay,
     next,
+    prev,
     setVolume,
   } = usePlayer();
   const { isLiked, toggleLike } = useLibrary();
-  const [tint, setTint] = useState('#282828');
+  const [tint, setTint] = useState('#242424');
 
   useEffect(() => {
     if (!currentTrack?.artwork) {
-      setTint('#282828');
+      setTint('#242424');
       return;
     }
     let alive = true;
@@ -44,7 +46,7 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
   const liked = isLiked(currentTrack.id);
 
   return (
-    <div className="px-2 md:px-0">
+    <div className="px-2 md:px-0 animate-view-in">
       <div
         role="button"
         tabIndex={0}
@@ -53,31 +55,38 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
           if (e.key === 'Enter' || e.key === ' ') onOpenNowPlaying();
         }}
         style={{
-          background: `linear-gradient(90deg, ${tint} 0%, #1f1f1f 100%)`,
+          background: `linear-gradient(105deg, ${tint} 0%, #1c1c1c 85%)`,
         }}
-        className="relative overflow-hidden rounded-[8px] md:rounded-none md:border-t md:border-white/10 shadow-2xl px-3 py-2 flex items-center gap-3 cursor-pointer select-none"
+        className="relative overflow-hidden rounded-[8px] md:rounded-none ring-1 ring-white/10 md:ring-0 md:border-t md:border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.65)] px-3 py-2 flex items-center gap-3 cursor-pointer select-none transition-all duration-300 active:scale-[0.99]"
       >
-        <img
-          src={currentTrack.artwork || FALLBACK_ARTWORK}
-          alt={currentTrack.title}
-          className="w-11 h-11 rounded-[6px] object-cover shrink-0 shadow"
-        />
+        <div className="relative w-11 h-11 rounded-[5px] overflow-hidden shrink-0 shadow-md bg-[#282828]">
+          <img
+            src={currentTrack.artwork || FALLBACK_ARTWORK}
+            alt={currentTrack.title}
+            className="w-full h-full object-cover"
+          />
+        </div>
 
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold text-white truncate leading-tight">
+          <p className="text-[13.5px] font-semibold text-white truncate leading-tight tracking-tight">
             {currentTrack.title}
           </p>
           <div className="flex items-center gap-1.5 mt-0.5">
             {isOfflineSource && <WifiOff className="w-3 h-3 text-[#1ed760] shrink-0" />}
-            <p className="text-[12px] text-[#d6d6d6] truncate">{currentTrack.artist}</p>
+            <p className="text-[12px] text-white/75 truncate">{currentTrack.artist}</p>
+            {currentTrack.isPreview && !isOfflineSource && (
+              <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.2 rounded bg-white/15 text-white/90 shrink-0">
+                30s
+              </span>
+            )}
           </div>
         </div>
 
         <div
-          className="flex items-center gap-1 shrink-0"
+          className="flex items-center gap-0.5 shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="hidden md:flex items-center gap-2 mr-3">
+          <div className="hidden md:flex items-center gap-2 mr-4">
             <Volume2 className="w-4 h-4 text-[#b3b3b3]" />
             <input
               type="range"
@@ -104,8 +113,19 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
             className="w-10 h-10 flex items-center justify-center rounded-full active:scale-90 transition"
           >
             <Heart
-              className={`w-5 h-5 ${liked ? 'fill-[#1ed760] text-[#1ed760]' : 'text-white'}`}
+              className={`w-5 h-5 transition-transform ${
+                liked ? 'fill-[#1ed760] text-[#1ed760] animate-heart-pop' : 'text-white/85 hover:text-white'
+              }`}
             />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Previous track"
+            onClick={() => void prev()}
+            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-full text-white/85 hover:text-white active:scale-90 transition"
+          >
+            <SkipBack className="w-4 h-4 fill-current" />
           </button>
 
           <button
@@ -114,7 +134,9 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
             onClick={() => void togglePlay()}
             className="w-10 h-10 flex items-center justify-center rounded-full text-white active:scale-90 transition"
           >
-            {isPlaying ? (
+            {isLoading ? (
+              <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : isPlaying ? (
               <Pause className="w-6 h-6 fill-white" />
             ) : (
               <Play className="w-6 h-6 fill-white ml-0.5" />
@@ -125,16 +147,16 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
             type="button"
             aria-label="Next track"
             onClick={() => void next()}
-            className="hidden sm:flex w-10 h-10 items-center justify-center rounded-full text-white active:scale-90 transition"
+            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-full text-white/85 hover:text-white active:scale-90 transition"
           >
-            <SkipForward className="w-5 h-5 fill-white" />
+            <SkipForward className="w-4 h-4 fill-current" />
           </button>
         </div>
 
-        {/* Thin Spotify bottom progress bar */}
-        <div className="absolute bottom-0 left-2 right-2 md:left-0 md:right-0 h-[2px] bg-white/20 rounded-full overflow-hidden">
+        {/* Smooth Spotify bottom progress line */}
+        <div className="absolute bottom-0 left-2.5 right-2.5 md:left-0 md:right-0 h-[2.5px] bg-white/15 rounded-full overflow-hidden">
           <div
-            className="h-full bg-white transition-[width] duration-200"
+            className="h-full bg-white rounded-full transition-[width] duration-200 ease-linear"
             style={{ width: `${progressPct}%` }}
           />
         </div>

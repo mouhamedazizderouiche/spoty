@@ -3,11 +3,13 @@ export interface Track {
   title: string;
   artist: string;
   artistId?: string;
+  album?: string;
   artwork: string;
   duration: number;
   genre?: string;
   playCount?: number;
-  source: 'audius' | 'local';
+  source: 'audius' | 'itunes' | 'local';
+  isPreview?: boolean;
   streamUrl?: string;
 }
 
@@ -27,6 +29,7 @@ export interface Artist {
   name: string;
   handle: string;
   avatar: string;
+  source?: 'audius' | 'itunes';
   followerCount?: number;
   trackCount?: number;
 }

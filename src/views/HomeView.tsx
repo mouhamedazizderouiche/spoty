@@ -8,13 +8,14 @@ import {
   RefreshCw,
   WifiOff,
 } from 'lucide-react';
-import type { Playlist, Track, ViewRoute } from '../types/music';
+import type { Artist, Playlist, Track, ViewRoute } from '../types/music';
 import {
   FALLBACK_ARTWORK,
   getTrendingPlaylists,
   getTrendingTracks,
   getUndergroundTracks,
 } from '../services/audiusApi';
+import { getTunisianHighlights } from '../services/itunesApi';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { getTimeGreeting } from '../utils/format';
@@ -22,6 +23,8 @@ import { getTimeGreeting } from '../utils/format';
 interface HomeViewProps {
   onNavigate: (route: ViewRoute) => void;
 }
+
+type HomePill = 'all' | 'tunisian' | 'full' | 'offline';
 
 export function HomeView({ onNavigate }: HomeViewProps) {
   const { playTrack } = usePlayer();
@@ -33,6 +36,9 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     offlineMode,
   } = useLibrary();
 
+  const [pill, setPill] = useState<HomePill>('all');
+  const [tunisianTracks, setTunisianTracks] = useState<Track[]>([]);
+  const [tunisianArtists, setTunisianArtists] = useState<Artist[]>([]);
   const [trending, setTrending] = useState<Track[]>([]);
   const [underground, setUnderground] = useState<Track[]>([]);
   const [hiphop, setHiphop] = useState<Track[]>([]);
@@ -52,26 +58,29 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     setLoading(true);
     setError(null);
 
-    Promise.all([
+    Promise.allSettled([
+      getTunisianHighlights(ctrl.signal),
       getTrendingTracks(undefined, 15, ctrl.signal),
       getUndergroundTracks(12, ctrl.signal),
       getTrendingTracks('Hip-Hop/Rap', 12, ctrl.signal),
       getTrendingTracks('Electronic', 12, ctrl.signal),
       getTrendingPlaylists(10, ctrl.signal),
-    ])
-      .then(([tr, ug, hh, el, pl]) => {
-        setTrending(tr);
-        setUnderground(ug);
-        setHiphop(hh);
-        setElectronic(el);
-        setPlaylists(pl);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (ctrl.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Unable to reach Audius');
-        setLoading(false);
-      });
+    ]).then(([tn, tr, ug, hh, el, pl]) => {
+      if (ctrl.signal.aborted) return;
+      if (tn.status === 'fulfilled') {
+        setTunisianTracks(tn.value.tracks);
+        setTunisianArtists(tn.value.artists);
+      }
+      if (tr.status === 'fulfilled') setTrending(tr.value);
+      if (ug.status === 'fulfilled') setUnderground(ug.value);
+      if (hh.status === 'fulfilled') setHiphop(hh.value);
+      if (el.status === 'fulfilled') setElectronic(el.value);
+      if (pl.status === 'fulfilled') setPlaylists(pl.value);
+
+      const allFailed = [tn, tr, ug, hh, el, pl].every((r) => r.status === 'rejected');
+      if (allFailed) setError('Unable to reach music servers. Check your connection.');
+      setLoading(false);
+    });
 
     return () => ctrl.abort();
   }, [offlineMode, reloadTick]);
@@ -107,31 +116,39 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     },
   ];
 
-  const renderTrackShelf = (title: string, items: Track[]) => {
+  const renderTrackShelf = (title: string, items: Track[], subtitle?: string) => {
     if (items.length === 0) return null;
     return (
       <section className="space-y-3">
-        <h2 className="text-[20px] font-bold tracking-tight px-4">{title}</h2>
+        <div className="px-4 flex items-baseline justify-between">
+          <h2 className="text-[20px] font-bold tracking-tight text-white">{title}</h2>
+          {subtitle && <span className="text-[11px] font-semibold text-[#b3b3b3]">{subtitle}</span>}
+        </div>
         <div className="flex gap-3.5 overflow-x-auto no-scrollbar px-4 pb-1">
           {items.map((track) => (
             <button
               key={track.id}
               type="button"
               onClick={() => void playTrack(track, items)}
-              className="group w-[144px] sm:w-[164px] shrink-0 text-left space-y-2 focus:outline-none"
+              className="group w-[148px] sm:w-[168px] shrink-0 text-left space-y-2 rounded-[8px] p-1.5 -m-1.5 hover:bg-[#1f1f1f] active:scale-[0.97] transition duration-200 focus:outline-none"
             >
-              <div className="relative aspect-square rounded-[6px] overflow-hidden bg-[#1f1f1f] shadow-lg">
+              <div className="relative aspect-square rounded-[6px] overflow-hidden bg-[#1f1f1f] shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
                 <img
                   src={track.artwork || FALLBACK_ARTWORK}
                   alt={track.title}
                   loading="lazy"
                   className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                 />
-                <div className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[#1ed760] text-black flex items-center justify-center shadow-xl opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition">
+                {track.isPreview && (
+                  <span className="absolute top-2 left-2 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/65 backdrop-blur-sm text-white/90">
+                    30s
+                  </span>
+                )}
+                <div className="absolute bottom-2 right-2 w-11 h-11 rounded-full bg-[#1ed760] text-black flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200">
                   <Play className="w-5 h-5 fill-black ml-0.5" />
                 </div>
               </div>
-              <div>
+              <div className="px-0.5">
                 <p className="text-[14px] font-semibold text-white truncate">{track.title}</p>
                 <p className="text-[12px] text-[#b3b3b3] truncate">{track.artist}</p>
               </div>
@@ -142,23 +159,53 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     );
   };
 
+  const showOfflineSection = offlineMode || pill === 'offline';
+
   return (
-    <div className="min-h-full bg-gradient-to-b from-[#1f3b28]/60 via-[#121212] to-[#121212] pt-safe">
-      <div className="px-4 pt-3 pb-4 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <img src="/icons/icon-192.png" alt="Spoty" className="w-8 h-8 rounded-full md:hidden" />
-          <h1 className="text-[24px] font-bold tracking-tight">{getTimeGreeting()}</h1>
-        </div>
+    <div className="min-h-full bg-gradient-to-b from-[#1e3d2a]/70 via-[#121212] to-[#121212] pt-safe animate-view-in">
+      {/* Spotify iOS Sticky Top Filter Bar */}
+      <div className="sticky top-0 z-10 bg-[#121212]/80 backdrop-blur-xl px-4 pt-3 pb-3 flex items-center gap-2.5 overflow-x-auto no-scrollbar">
+        <img
+          src="/icons/icon-192.png"
+          alt="Spoty"
+          className="w-8 h-8 rounded-full shrink-0 shadow"
+        />
+        {(
+          [
+            { id: 'all', label: 'All' },
+            { id: 'tunisian', label: 'Tunisian & Arabic' },
+            { id: 'full', label: 'Full Tracks' },
+            { id: 'offline', label: 'Offline' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setPill(item.id)}
+            className={`px-3.5 py-1.5 rounded-full text-[13px] font-semibold shrink-0 transition active:scale-95 ${
+              pill === item.id
+                ? 'bg-[#1ed760] text-black'
+                : 'bg-[#ffffff1a] text-white hover:bg-[#333333]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+
         {!offlineMode && (
           <button
             type="button"
             aria-label="Refresh feed"
             onClick={() => setReloadTick((t) => t + 1)}
-            className="w-10 h-10 flex items-center justify-center rounded-full text-[#b3b3b3] hover:text-white hover:bg-white/10 transition"
+            className="ml-auto w-9 h-9 flex items-center justify-center rounded-full text-[#b3b3b3] hover:text-white hover:bg-white/10 shrink-0 transition"
           >
-            <RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         )}
+      </div>
+
+      <div className="px-4 pt-2 pb-3">
+        <h1 className="text-[24px] font-extrabold tracking-tight">{getTimeGreeting()}</h1>
       </div>
 
       {/* Spotify 2-column Quick-Pick Grid */}
@@ -168,10 +215,10 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             key={label}
             type="button"
             onClick={onClick}
-            className="flex items-center gap-2.5 bg-[#ffffff1a] hover:bg-[#333333] active:scale-[0.98] rounded-[6px] overflow-hidden pr-2 transition text-left"
+            className="flex items-center gap-2.5 bg-[#ffffff14] hover:bg-[#ffffff24] active:scale-[0.98] rounded-[5px] overflow-hidden pr-2 transition text-left"
           >
             <div
-              className={`w-14 h-14 shrink-0 bg-gradient-to-br ${gradient} flex items-center justify-center`}
+              className={`w-14 h-14 shrink-0 bg-gradient-to-br ${gradient} flex items-center justify-center shadow`}
             >
               <Icon className="w-6 h-6 text-white" />
             </div>
@@ -183,14 +230,14 @@ export function HomeView({ onNavigate }: HomeViewProps) {
         ))}
       </div>
 
-      {offlineMode ? (
+      {showOfflineSection ? (
         <div className="space-y-6">
           {downloadedTracks.length === 0 && importedTracks.length === 0 ? (
-            <div className="mx-4 p-6 rounded-[8px] bg-[#1f1f1f] text-center space-y-2">
+            <div className="mx-4 p-6 rounded-[10px] bg-[#1f1f1f] text-center space-y-2">
               <WifiOff className="w-10 h-10 text-[#1ed760] mx-auto" />
-              <h2 className="text-lg font-bold">You're in Offline Mode</h2>
+              <h2 className="text-lg font-bold">No offline tracks yet</h2>
               <p className="text-sm text-[#b3b3b3]">
-                Download songs while online or import MP3s from your iPhone in Your Library.
+                Tap the download button on any track or import MP3s in Your Library.
               </p>
             </div>
           ) : (
@@ -204,10 +251,10 @@ export function HomeView({ onNavigate }: HomeViewProps) {
         <div className="px-4 space-y-6">
           {[1, 2].map((row) => (
             <div key={row} className="space-y-3">
-              <div className="h-6 w-40 rounded bg-[#1f1f1f] animate-pulse" />
+              <div className="h-6 w-44 rounded bg-[#1f1f1f] animate-pulse" />
               <div className="flex gap-3.5 overflow-hidden">
                 {[1, 2, 3, 4].map((card) => (
-                  <div key={card} className="w-[144px] shrink-0 space-y-2">
+                  <div key={card} className="w-[148px] shrink-0 space-y-2">
                     <div className="aspect-square rounded-[6px] bg-[#1f1f1f] animate-pulse" />
                     <div className="h-4 w-28 rounded bg-[#1f1f1f] animate-pulse" />
                     <div className="h-3 w-20 rounded bg-[#1f1f1f] animate-pulse" />
@@ -218,62 +265,109 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           ))}
         </div>
       ) : error ? (
-        <div className="mx-4 p-5 rounded-[8px] bg-[#1f1f1f] space-y-3 text-center">
+        <div className="mx-4 p-5 rounded-[10px] bg-[#1f1f1f] space-y-3 text-center">
           <p className="text-sm text-[#b3b3b3]">{error}</p>
           <button
             type="button"
             onClick={() => setReloadTick((t) => t + 1)}
-            className="px-5 py-2.5 rounded-full bg-[#1ed760] text-black text-sm font-bold"
+            className="px-5 py-2.5 rounded-full bg-[#1ed760] text-black text-sm font-bold active:scale-95 transition"
           >
             Try Again
           </button>
         </div>
       ) : (
         <div className="space-y-7">
-          {recentlyPlayed.length > 0 && renderTrackShelf('Jump Back In', recentlyPlayed.slice(0, 10))}
-          {renderTrackShelf('Trending Now', trending)}
+          {recentlyPlayed.length > 0 &&
+            pill === 'all' &&
+            renderTrackShelf('Jump Back In', recentlyPlayed.slice(0, 10))}
 
-          {playlists.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-[20px] font-bold tracking-tight px-4">Popular Playlists</h2>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar px-4 pb-1">
-                {playlists.map((pl) => (
-                  <button
-                    key={pl.id}
-                    type="button"
-                    onClick={() =>
-                      onNavigate({
-                        kind: 'playlist',
-                        playlistId: pl.id,
-                        isLocal: false,
-                        initialPlaylist: pl,
-                      })
-                    }
-                    className="w-[144px] sm:w-[164px] shrink-0 text-left space-y-2"
-                  >
-                    <div className="aspect-square rounded-[6px] overflow-hidden bg-[#1f1f1f] shadow-lg">
-                      <img
-                        src={pl.artwork || FALLBACK_ARTWORK}
-                        alt={pl.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div>
-                      <p className="text-[14px] font-semibold text-white truncate">{pl.name}</p>
-                      <p className="text-[12px] text-[#b3b3b3] truncate">
-                        By {pl.creator || 'Spoty'}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
+          {(pill === 'all' || pill === 'tunisian') && tunisianTracks.length > 0 && (
+            <>
+              {renderTrackShelf('Tunisian & Maghreb Hits', tunisianTracks, 'TN Catalog')}
+
+              {tunisianArtists.length > 0 && (
+                <section className="space-y-3">
+                  <h2 className="text-[20px] font-bold tracking-tight px-4">Popular Artists</h2>
+                  <div className="flex gap-4 overflow-x-auto no-scrollbar px-4 pb-1">
+                    {tunisianArtists.map((artist) => (
+                      <button
+                        key={artist.id}
+                        type="button"
+                        onClick={() =>
+                          onNavigate({
+                            kind: 'artist',
+                            artistId: artist.id,
+                            initialArtist: artist,
+                          })
+                        }
+                        className="w-[126px] shrink-0 text-center space-y-2 active:scale-95 transition"
+                      >
+                        <div className="w-[126px] h-[126px] rounded-full overflow-hidden bg-[#1f1f1f] shadow-[0_10px_28px_rgba(0,0,0,0.5)]">
+                          <img
+                            src={artist.avatar || FALLBACK_ARTWORK}
+                            alt={artist.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <p className="text-[13.5px] font-semibold text-white truncate">
+                          {artist.name}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
           )}
 
-          {renderTrackShelf('Underground Hits', underground)}
-          {renderTrackShelf('Hip-Hop & Rap', hiphop)}
-          {renderTrackShelf('Electronic & Dance', electronic)}
+          {(pill === 'all' || pill === 'full') && (
+            <>
+              {renderTrackShelf('Trending Full Tracks', trending, 'Full Length')}
+
+              {playlists.length > 0 && (
+                <section className="space-y-3">
+                  <h2 className="text-[20px] font-bold tracking-tight px-4">Popular Playlists</h2>
+                  <div className="flex gap-3.5 overflow-x-auto no-scrollbar px-4 pb-1">
+                    {playlists.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() =>
+                          onNavigate({
+                            kind: 'playlist',
+                            playlistId: pl.id,
+                            isLocal: false,
+                            initialPlaylist: pl,
+                          })
+                        }
+                        className="w-[148px] sm:w-[168px] shrink-0 text-left space-y-2 rounded-[8px] p-1.5 -m-1.5 hover:bg-[#1f1f1f] active:scale-[0.97] transition"
+                      >
+                        <div className="aspect-square rounded-[6px] overflow-hidden bg-[#1f1f1f] shadow-lg">
+                          <img
+                            src={pl.artwork || FALLBACK_ARTWORK}
+                            alt={pl.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="px-0.5">
+                          <p className="text-[14px] font-semibold text-white truncate">{pl.name}</p>
+                          <p className="text-[12px] text-[#b3b3b3] truncate">
+                            By {pl.creator || 'Spoty'}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {renderTrackShelf('Underground Hits', underground, 'Full Length')}
+              {renderTrackShelf('Hip-Hop & Rap', hiphop, 'Full Length')}
+              {renderTrackShelf('Electronic & Dance', electronic, 'Full Length')}
+            </>
+          )}
         </div>
       )}
     </div>

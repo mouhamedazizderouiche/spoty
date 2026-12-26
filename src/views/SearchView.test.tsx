@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SearchView } from './SearchView';
-import * as audiusApi from '../services/audiusApi';
+import * as musicCatalog from '../services/musicCatalog';
 import * as LibraryCtx from '../context/LibraryContext';
 import * as PlayerCtx from '../context/PlayerContext';
 import type { Track } from '../types/music';
@@ -103,7 +103,7 @@ describe('SearchView', () => {
 
   it('debounces online Audius search and renders matching tracks', async () => {
     mockContexts(false);
-    const spy = vi.spyOn(audiusApi, 'searchCatalog').mockResolvedValueOnce({
+    const spy = vi.spyOn(musicCatalog, 'searchAllCatalogs').mockResolvedValueOnce({
       tracks: [
         {
           id: 's1',
@@ -125,13 +125,13 @@ describe('SearchView', () => {
 
     await waitFor(() => {
       expect(spy).toHaveBeenCalledWith('neon', expect.anything());
-      expect(screen.getByText('Neon Nights')).toBeInTheDocument();
+      expect(screen.getAllByText('Neon Nights').length).toBeGreaterThanOrEqual(1);
     });
   });
 
   it('filters local/downloaded tracks in Offline Mode without calling Audius API', async () => {
     mockContexts(true);
-    const spy = vi.spyOn(audiusApi, 'searchCatalog');
+    const spy = vi.spyOn(musicCatalog, 'searchAllCatalogs');
 
     render(<SearchView onNavigate={vi.fn()} />);
     fireEvent.change(screen.getByPlaceholderText(/Search your offline library/i), {

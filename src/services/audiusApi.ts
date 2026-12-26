@@ -18,6 +18,8 @@ export const FALLBACK_ARTWORK = `data:image/svg+xml;utf8,${encodeURIComponent(
 )}`;
 
 export const BROWSE_GENRES: GenreCard[] = [
+  { id: 'tunisian', label: 'Tunisian Rap & Pop', query: 'Tunisian', color: '#e13300' },
+  { id: 'arabic', label: 'Arabic & Maghreb', query: 'Arabic', color: '#0d73ec' },
   { id: 'hip-hop', label: 'Hip-Hop / Rap', query: 'Hip-Hop/Rap', color: '#dc148c' },
   { id: 'electronic', label: 'Electronic', query: 'Electronic', color: '#006450' },
   { id: 'pop', label: 'Pop', query: 'Pop', color: '#8400e7' },
@@ -25,11 +27,9 @@ export const BROWSE_GENRES: GenreCard[] = [
   { id: 'lofi', label: 'Lo-Fi & Chill', query: 'Lo-Fi', color: '#608108' },
   { id: 'house', label: 'House', query: 'House', color: '#e8115b' },
   { id: 'rock', label: 'Rock', query: 'Rock', color: '#e91429' },
-  { id: 'latin', label: 'Latin', query: 'Latin', color: '#e13300' },
+  { id: 'latin', label: 'Latin', query: 'Latin', color: '#ba5d07' },
   { id: 'trap', label: 'Trap', query: 'Trap', color: '#8d67ab' },
   { id: 'ambient', label: 'Ambient', query: 'Ambient', color: '#477d95' },
-  { id: 'jazz', label: 'Jazz', query: 'Jazz', color: '#b02897' },
-  { id: 'acoustic', label: 'Acoustic', query: 'Acoustic', color: '#148a08' },
 ];
 
 interface AudiusArtwork {
@@ -68,7 +68,7 @@ interface AudiusPlaylist {
 
 function pickArt(art?: AudiusArtwork | null): string {
   if (!art) return FALLBACK_ARTWORK;
-  return art['480x480'] || art['1000x1000'] || art['150x150'] || FALLBACK_ARTWORK;
+  return art['1000x1000'] || art['480x480'] || art['150x150'] || FALLBACK_ARTWORK;
 }
 
 export function getStreamUrl(trackId: string): string {
