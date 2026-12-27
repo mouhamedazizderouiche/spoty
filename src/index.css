@@ -2,11 +2,11 @@
 
 :root {
   color-scheme: dark;
-  --spoty-bg: #121212;
-  --spoty-surface: #181818;
-  --spoty-surface-elevated: #242424;
-  --spoty-surface-hover: #2a2a2a;
-  --spoty-glass: rgba(255, 255, 255, 0.08);
+  --spoty-bg: #0e0e0e;
+  --spoty-surface: #161616;
+  --spoty-surface-elevated: #222222;
+  --spoty-surface-hover: #2c2c2c;
+  --spoty-glass: rgba(255, 255, 255, 0.06);
   --spoty-green: #1ed760;
   --spoty-green-dark: #1db954;
   --spoty-text: #ffffff;
@@ -21,11 +21,12 @@ body,
   width: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--spoty-bg);
+  background-color: #000000;
   color: var(--spoty-text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
   overflow: hidden;
   accent-color: var(--spoty-green);
@@ -34,6 +35,24 @@ body,
 main {
   -webkit-overflow-scrolling: touch;
   scroll-behavior: smooth;
+}
+
+/* Crisp custom thin scrollbars on desktop */
+@media (min-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.3);
+  }
 }
 
 /* Safe area helpers for iPhone Dynamic Island / Notch & Home Indicator */
@@ -63,6 +82,36 @@ dialog:modal,
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+/* Subtle 4K anti-banding cinematic grain overlay */
+.cinema-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+  background-size: 3px 3px;
+}
+
+/* Frosted luxury dark glass card */
+.glass-card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.08) 0%, rgba(18, 18, 18, 0.72) 100%);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* 2D Vinyl Disc gentle spin */
+@keyframes vinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.animate-vinyl-spin {
+  animation: vinylSpin 16s linear infinite;
+}
+
+.animate-vinyl-paused {
+  animation: vinylSpin 16s linear infinite;
+  animation-play-state: paused;
 }
 
 /* Smooth iOS-grade animations */
@@ -101,15 +150,15 @@ dialog::backdrop {
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 0.36s var(--spring-ios) both;
+  animation: sheetSlideUp 0.38s var(--spring-ios) both;
 }
 
 .animate-view-in {
-  animation: viewFadeIn 0.24s var(--spring-ios) both;
+  animation: viewFadeIn 0.26s var(--spring-ios) both;
 }
 
 .animate-backdrop {
-  animation: backdropFade 0.2s ease-out both;
+  animation: backdropFade 0.22s ease-out both;
 }
 
 .animate-heart-pop {

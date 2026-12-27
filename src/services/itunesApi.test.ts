@@ -11,10 +11,10 @@ afterEach(() => {
 });
 
 describe('itunesApi', () => {
-  it('upgrades 100x100bb artwork URLs to 600x600bb HD', () => {
+  it('upgrades 100x100bb artwork URLs to 1200x1200bb 4K HD', () => {
     expect(
       upgradeItunesArtwork('https://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg')
-    ).toBe('https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg');
+    ).toBe('https://is1-ssl.mzstatic.com/image/thumb/a/1200x1200bb.jpg');
   });
 
   it('searches iTunes TN catalog and maps tracks with isPreview=true and HD artwork', async () => {
@@ -58,7 +58,7 @@ describe('itunesApi', () => {
       artist: 'Balti',
       artistId: 'itunes-artist-313462783',
       album: 'Allo - Single',
-      artwork: 'https://is1-ssl.mzstatic.com/cover/600x600bb.jpg',
+      artwork: 'https://is1-ssl.mzstatic.com/cover/1200x1200bb.jpg',
       source: 'itunes',
       isPreview: true,
       streamUrl: 'https://audio-ssl.itunes.apple.com/preview.m4a',

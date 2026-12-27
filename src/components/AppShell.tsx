@@ -32,6 +32,8 @@ import { usePlayer } from '../context/PlayerContext';
 import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
 import { fetchTrackCredits } from '../services/musicBrainzApi';
+import { extractColorPalette, type AmbientPalette } from '../utils/colorExtract';
+import { AmbientCanvas } from './AmbientCanvas';
 
 interface AppShellProps {
   activeTab: 'home' | 'search' | 'library';
@@ -99,10 +101,26 @@ export function AppShell({
   const [ytModalOpen, setYtModalOpen] = useState(false);
   const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
   const [credits, setCredits] = useState<TrackCreditsInfo | null>(null);
+  const [palette, setPalette] = useState<AmbientPalette>({
+    primary: '#1d4d2f',
+    secondary: '#122938',
+    glow: '#1ed760',
+  });
 
   useEffect(() => {
     setYtKeyDraft(youtubeApiKey);
   }, [youtubeApiKey]);
+
+  useEffect(() => {
+    if (!currentTrack?.artwork) return;
+    let alive = true;
+    void extractColorPalette(currentTrack.artwork).then((p) => {
+      if (alive) setPalette(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [currentTrack?.artwork]);
 
   useEffect(() => {
     if (!currentTrack || currentTrack.isLive) {
@@ -375,19 +393,40 @@ export function AppShell({
           </div>
         </aside>
 
-        {/* Center Main Scrollable Panel */}
-        <main className="flex-1 min-w-0 overflow-y-auto bg-[#121212] md:rounded-[8px] relative">
+        {/* Center Main Scrollable Panel with Subtle Live Ambient Aura */}
+        <main className="flex-1 min-w-0 overflow-y-auto bg-[#101010] md:rounded-[10px] md:border md:border-white/[0.05] relative">
+          {currentTrack && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-80 overflow-hidden opacity-55">
+              <AmbientCanvas
+                palette={palette}
+                isPlaying={isPlaying}
+                intensity="subtle"
+                showWaves={false}
+                className="w-full h-full"
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#101010]/60 to-[#101010]" />
+            </div>
+          )}
           {offlineMode && (
             <div className="sticky top-0 z-20 bg-[#1ed760] text-black px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-1.5 pt-safe">
               <WifiOff className="w-3.5 h-3.5" />
               <span>Offline Mode — Playing downloaded &amp; imported songs</span>
             </div>
           )}
-          <div className="pb-36 md:pb-10">{children}</div>
+          <div className="relative z-[1] pb-36 md:pb-10">{children}</div>
         </main>
 
-        {/* Right Sidebar — Now Playing + About Artist + Credits + Queue (Screenshot 2) */}
-        <aside className="hidden xl:flex xl:flex-col w-[320px] shrink-0 bg-[#121212] rounded-[8px] overflow-y-auto p-4 space-y-4">
+        {/* Right Sidebar — Dynamic Ambient Now Playing Panel (Screenshot 2) */}
+        <aside
+          style={
+            currentTrack
+              ? {
+                  background: `linear-gradient(180deg, ${palette.primary}80 0%, #121212 42%, #0e0e0e 100%)`,
+                }
+              : undefined
+          }
+          className="hidden xl:flex xl:flex-col w-[328px] shrink-0 bg-[#121212] rounded-[10px] border border-white/[0.06] overflow-y-auto p-4 space-y-4 transition-[background] duration-700"
+        >
           <div className="flex items-center justify-between">
             <p className="text-sm font-bold text-white truncate">
               {currentTrack ? 'Now Playing' : 'Spoty'}
@@ -418,15 +457,21 @@ export function AppShell({
           {currentTrack ? (
             <>
               {!isYouTubePlayback && (
-                <div
-                  onClick={onOpenNowPlaying}
-                  className="w-full aspect-square rounded-[8px] overflow-hidden bg-[#1f1f1f] shadow-xl cursor-pointer hover:brightness-105 transition"
-                >
-                  <img
-                    src={currentTrack.artwork || FALLBACK_ARTWORK}
-                    alt={currentTrack.title}
-                    className="w-full h-full object-cover"
+                <div className="relative">
+                  <div
+                    style={{ backgroundColor: palette.glow }}
+                    className="absolute -inset-2 rounded-[14px] blur-2xl opacity-25 pointer-events-none transition-colors duration-700"
                   />
+                  <div
+                    onClick={onOpenNowPlaying}
+                    className="relative w-full aspect-square rounded-[10px] overflow-hidden bg-[#1f1f1f] ring-1 ring-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.65)] cursor-pointer hover:scale-[1.015] transition duration-300"
+                  >
+                    <img
+                      src={currentTrack.artwork || FALLBACK_ARTWORK}
+                      alt={currentTrack.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -465,8 +510,8 @@ export function AppShell({
                 </button>
               </div>
 
-              {/* About the artist card (Screenshot 2) */}
-              <div className="rounded-[8px] bg-[#1f1f1f] p-4 space-y-3">
+              {/* About the artist card (Glassmorphic 4K card) */}
+              <div className="rounded-[10px] glass-card p-4 space-y-3">
                 <p className="text-sm font-bold text-white">About the artist</p>
                 <div className="flex items-center gap-3">
                   <img
@@ -501,8 +546,8 @@ export function AppShell({
                 )}
               </div>
 
-              {/* Credits card (MusicBrainz — Screenshot 1) */}
-              <div className="rounded-[8px] bg-[#1f1f1f] p-4 space-y-2.5">
+              {/* Credits card (MusicBrainz — Glassmorphic 4K card) */}
+              <div className="rounded-[10px] glass-card p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-bold text-white">Credits</p>
                   <button
@@ -531,9 +576,9 @@ export function AppShell({
                 )}
               </div>
 
-              {/* Next in queue card (Screenshot 1) */}
+              {/* Next in queue card (Glassmorphic 4K card) */}
               {nextTrack && (
-                <div className="rounded-[8px] bg-[#1f1f1f] p-4 space-y-2.5">
+                <div className="rounded-[10px] glass-card p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-bold text-white">Next in queue</p>
                     <button
@@ -574,8 +619,13 @@ export function AppShell({
         </aside>
       </div>
 
-      {/* Desktop Persistent Black Bottom Playback Bar (Screenshot 1 & 2) */}
-      <footer className="hidden md:flex h-[88px] shrink-0 bg-black px-4 py-2 items-center justify-between gap-4 border-t border-white/5">
+      {/* Desktop Persistent Black Bottom Playback Bar with Ambient Hairline Glow */}
+      <footer
+        style={{
+          borderTopColor: currentTrack ? `${palette.glow}38` : 'rgba(255,255,255,0.06)',
+        }}
+        className="hidden md:flex h-[88px] shrink-0 bg-[#050505]/95 backdrop-blur-xl px-4 py-2 items-center justify-between gap-4 border-t transition-colors duration-700"
+      >
         {/* Left: Track Info */}
         <div className="w-[30%] min-w-0 flex items-center gap-3">
           {currentTrack && (

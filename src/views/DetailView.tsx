@@ -193,10 +193,25 @@ export function DetailView({ route, onBack }: DetailViewProps) {
     <div className="min-h-full">
       <div
         style={{
-          background: `linear-gradient(180deg, ${headerHex} 0%, #121212 100%)`,
+          background: `linear-gradient(180deg, ${headerHex}cc 0%, #101010 100%)`,
         }}
-        className="px-4 pt-safe pb-6"
+        className="relative overflow-hidden px-5 pt-safe pb-7"
       >
+        {/* Full-bleed blurred 4K ambient backdrop derived from cover art */}
+        {route.kind !== 'collection' && artwork && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <img
+              src={artwork}
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover scale-125 blur-3xl opacity-35 saturate-150"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-[#101010]/65 to-[#101010]" />
+            <div className="absolute inset-0 cinema-grain" />
+          </div>
+        )}
+
+        <div className="relative z-[1]">
         <div className="flex items-center justify-between py-2">
           <button
             type="button"
@@ -227,8 +242,8 @@ export function DetailView({ route, onBack }: DetailViewProps) {
             <img
               src={artwork || FALLBACK_ARTWORK}
               alt={title}
-              className={`w-44 h-44 sm:w-52 sm:h-52 shadow-[0_16px_48px_rgba(0,0,0,0.65)] object-cover bg-[#1f1f1f] ${
-                route.kind === 'artist' ? 'rounded-full' : 'rounded-[8px]'
+              className={`w-44 h-44 sm:w-56 sm:h-56 ring-1 ring-white/20 shadow-[0_24px_64px_rgba(0,0,0,0.75)] object-cover bg-[#1f1f1f] ${
+                route.kind === 'artist' ? 'rounded-full' : 'rounded-[10px]'
               }`}
             />
           )}
@@ -258,7 +273,7 @@ export function DetailView({ route, onBack }: DetailViewProps) {
               aria-label="Play all"
               onClick={handlePlayAll}
               disabled={tracks.length === 0}
-              className="w-14 h-14 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] hover:scale-105 text-black flex items-center justify-center shadow-xl active:scale-95 transition disabled:opacity-40"
+              className="w-14 h-14 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] hover:scale-105 text-black flex items-center justify-center shadow-[0_10px_32px_rgba(30,215,96,0.45)] active:scale-95 transition disabled:opacity-40"
             >
               <Play className="w-6 h-6 fill-black ml-0.5" />
             </button>
@@ -312,6 +327,7 @@ export function DetailView({ route, onBack }: DetailViewProps) {
               </button>
             )}
           </div>
+        </div>
         </div>
       </div>
 

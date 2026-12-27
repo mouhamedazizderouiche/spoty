@@ -21,8 +21,8 @@ interface ItunesResult {
 export function upgradeItunesArtwork(url?: string): string {
   if (!url) return FALLBACK_ARTWORK;
   return url
-    .replace(/100x100bb/i, '600x600bb')
-    .replace(/60x60bb/i, '600x600bb');
+    .replace(/100x100bb/i, '1200x1200bb')
+    .replace(/60x60bb/i, '1200x1200bb');
 }
 
 function mapItunesTrack(item: ItunesResult): Track | null {

@@ -17,17 +17,19 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sparkles,
   Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
-import { extractDominantColor } from '../utils/colorExtract';
+import { extractColorPalette, type AmbientPalette } from '../utils/colorExtract';
 import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
 import { fetchTrackLyrics, type TrackLyrics } from '../services/lyricsApi';
 import { fetchTrackCredits } from '../services/musicBrainzApi';
+import { AmbientCanvas } from './AmbientCanvas';
 import type { SleepTimerOption, TrackCreditsInfo, ViewRoute } from '../types/music';
 
 interface NowPlayingSheetProps {
@@ -84,7 +86,12 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
     exportDownload,
   } = useLibrary();
 
-  const [bgHex, setBgHex] = useState('#242424');
+  const [palette, setPalette] = useState<AmbientPalette>({
+    primary: '#1d4d2f',
+    secondary: '#122938',
+    glow: '#1ed760',
+  });
+  const [visualMode, setVisualMode] = useState<'cover' | 'vinyl'>('cover');
   const [subPanel, setSubPanel] = useState<'none' | 'queue' | 'sleep' | 'speed' | 'lyrics'>('none');
   const [lyrics, setLyrics] = useState<TrackLyrics | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
@@ -150,12 +157,12 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
 
   useEffect(() => {
     if (!currentTrack?.artwork) {
-      setBgHex('#242424');
+      setPalette({ primary: '#1d4d2f', secondary: '#122938', glow: '#1ed760' });
       return;
     }
     let alive = true;
-    void extractDominantColor(currentTrack.artwork).then((hex) => {
-      if (alive) setBgHex(hex);
+    void extractColorPalette(currentTrack.artwork).then((pal) => {
+      if (alive) setPalette(pal);
     });
     return () => {
       alive = false;
@@ -201,14 +208,26 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="fixed inset-0 z-50 flex flex-col spoty-sheet overflow-y-auto animate-sheet-up"
+      className="fixed inset-0 z-50 flex flex-col spoty-sheet overflow-y-auto animate-sheet-up bg-[#070707]"
       style={{
-        background: `radial-gradient(circle at 50% 18%, ${bgHex} 0%, #161616 58%, #121212 100%)`,
         transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
         transition: dragY > 0 ? 'none' : 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)',
       }}
     >
-      <div className="flex flex-col flex-1 w-full max-w-4xl mx-auto px-6 pt-safe pb-safe">
+      {/* Live 4K 2D Ambient Aurora & Soundwave Canvas */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <AmbientCanvas
+          palette={palette}
+          isPlaying={isPlaying}
+          intensity="cinema"
+          showWaves={true}
+          className="w-full h-full"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/35 to-[#060606]/95" />
+        <div className="absolute inset-0 cinema-grain" />
+      </div>
+
+      <div className="relative z-[1] flex flex-col flex-1 w-full max-w-4xl mx-auto px-6 pt-safe pb-safe">
         {/* Subtle iOS swipe pill */}
         <div className="flex justify-center pt-1 pb-1">
           <div className="w-10 h-1 rounded-full bg-white/25" />
@@ -238,33 +257,71 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
             </p>
           </div>
 
-          <button
-            type="button"
-            aria-label="Sleep timer"
-            onClick={() => setSubPanel(subPanel === 'sleep' ? 'none' : 'sleep')}
-            className={`w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/10 transition ${
-              sleepTimer ? 'text-[#1ed760]' : 'text-white'
-            }`}
-          >
-            <Moon className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Toggle 2D Vinyl mode"
+              onClick={() => setVisualMode((m) => (m === 'cover' ? 'vinyl' : 'cover'))}
+              title={visualMode === 'vinyl' ? 'Switch to 4K Cover' : 'Switch to 2D Vinyl Disc'}
+              className={`w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/10 transition ${
+                visualMode === 'vinyl' ? 'text-[#1ed760] bg-white/10' : 'text-white/80'
+              }`}
+            >
+              <Sparkles className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Sleep timer"
+              onClick={() => setSubPanel(subPanel === 'sleep' ? 'none' : 'sleep')}
+              className={`w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/10 transition ${
+                sleepTimer ? 'text-[#1ed760]' : 'text-white'
+              }`}
+            >
+              <Moon className="w-5 h-5" />
+            </button>
+          </div>
         </header>
 
-        {/* Breathing Spotify Album Art */}
-        <div className="my-5 flex items-center justify-center">
+        {/* Breathing 4K Album Art OR 2D Spinning Vinyl Disc with Ambient Halo */}
+        <div className="my-6 flex items-center justify-center relative">
           <div
-            className={`w-full max-w-[350px] aspect-square rounded-[10px] overflow-hidden bg-[#1f1f1f] transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-              isPlaying
-                ? 'scale-100 shadow-[0_24px_70px_rgba(0,0,0,0.68)]'
-                : 'scale-[0.88] opacity-90 shadow-[0_10px_30px_rgba(0,0,0,0.45)]'
+            style={{ backgroundColor: palette.glow }}
+            className={`absolute w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] rounded-full blur-[80px] pointer-events-none transition-all duration-700 ${
+              isPlaying ? 'opacity-45 scale-105' : 'opacity-20 scale-90'
             }`}
-          >
-            <img
-              src={currentTrack.artwork || FALLBACK_ARTWORK}
-              alt={currentTrack.title}
-              className="w-full h-full object-cover"
-            />
-          </div>
+          />
+
+          {visualMode === 'vinyl' ? (
+            <div
+              className={`relative w-[290px] h-[290px] sm:w-[360px] sm:h-[360px] rounded-full p-5 bg-[radial-gradient(circle_at_center,#1b1b1b_0%,#0a0a0a_52%,#1c1c1c_54%,#090909_68%,#181818_70%,#060606_100%)] ring-1 ring-white/20 shadow-[0_32px_90px_rgba(0,0,0,0.85)] flex items-center justify-center ${
+                isPlaying ? 'animate-vinyl-spin' : 'animate-vinyl-paused'
+              }`}
+            >
+              <div className="pointer-events-none absolute inset-0 rounded-full bg-[conic-gradient(from_45deg,transparent_0deg,rgba(255,255,255,0.12)_35deg,transparent_75deg,transparent_180deg,rgba(255,255,255,0.09)_215deg,transparent_255deg)]" />
+              <div className="relative w-[60%] h-[60%] rounded-full overflow-hidden ring-2 ring-black shadow-2xl">
+                <img
+                  src={currentTrack.artwork || FALLBACK_ARTWORK}
+                  alt={currentTrack.title}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 m-auto w-5 h-5 rounded-full bg-[#0a0a0a] ring-2 ring-white/30" />
+              </div>
+            </div>
+          ) : (
+            <div
+              className={`relative w-full max-w-[360px] aspect-square rounded-[14px] overflow-hidden bg-[#181818] ring-1 ring-white/15 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                isPlaying
+                  ? 'scale-100 shadow-[0_32px_90px_rgba(0,0,0,0.78)]'
+                  : 'scale-[0.88] opacity-90 shadow-[0_12px_36px_rgba(0,0,0,0.5)]'
+              }`}
+            >
+              <img
+                src={currentTrack.artwork || FALLBACK_ARTWORK}
+                alt={currentTrack.title}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
         </div>
 
         {/* Track Title, Artist, Like & Download */}
@@ -478,13 +535,15 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
             </button>
           </div>
 
-          {/* Spotify-style Live Lyrics Preview Card */}
+          {/* Spotify-style Live Lyrics Preview Card (4K Glassmorphic) */}
           {!currentTrack.isLive && (
             <button
               type="button"
               onClick={() => setSubPanel('lyrics')}
-              style={{ backgroundColor: bgHex }}
-              className="w-full text-left rounded-[12px] p-4 space-y-2.5 shadow-lg active:scale-[0.99] transition border border-white/10"
+              style={{
+                background: `linear-gradient(135deg, ${palette.primary}dd 0%, ${palette.secondary}dd 100%)`,
+              }}
+              className="w-full text-left rounded-[14px] p-5 space-y-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.5)] active:scale-[0.99] transition border border-white/15 backdrop-blur-xl"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-white/90">
@@ -525,7 +584,7 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
 
           {/* Spotify Cinema 2-Column Credits & Next in Queue Cards (Screenshot 1) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-            <div className="rounded-[12px] bg-[#181818]/90 border border-white/5 p-5 space-y-3">
+            <div className="rounded-[14px] glass-card p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-base font-bold text-white">Credits</span>
                 {currentTrack.artistId && onNavigate && (
@@ -563,7 +622,7 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
               )}
             </div>
 
-            <div className="rounded-[12px] bg-[#181818]/90 border border-white/5 p-5 space-y-3">
+            <div className="rounded-[14px] glass-card p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-base font-bold text-white">Next in queue</span>
                 <button
