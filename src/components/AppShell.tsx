@@ -459,21 +459,9 @@ export function AppShell({
             )}
           </div>
 
-          {/* Official YouTube Player Embed Container (always mounted in layout so YT.Player initializes immediately) */}
-          <div
-            className={
-              isYouTubePlayback
-                ? 'w-full aspect-video rounded-[8px] overflow-hidden bg-black shadow-lg border border-white/10'
-                : 'w-full h-0 overflow-hidden opacity-0 pointer-events-none'
-            }
-          >
-            <div ref={mountYouTubeContainer} className="w-full h-full" />
-          </div>
-
           {currentTrack ? (
             <>
-              {!isYouTubePlayback && (
-                <div className="relative">
+              <div className="relative">
                   <div
                     style={{ backgroundColor: palette.glow }}
                     className="absolute -inset-2 rounded-[14px] blur-2xl opacity-25 pointer-events-none transition-colors duration-700"
@@ -489,7 +477,6 @@ export function AppShell({
                     />
                   </div>
                 </div>
-              )}
 
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -832,6 +819,17 @@ export function AppShell({
             })}
           </div>
         </nav>
+      </div>
+
+      {/* Always-mounted responsive YouTube Full-Song Player Dock (works on iPhone, laptop, and 4K desktop) */}
+      <div
+        className={
+          isYouTubePlayback
+            ? 'fixed z-40 bottom-[132px] right-3 md:bottom-[98px] md:right-4 w-[220px] sm:w-[270px] aspect-video rounded-[10px] overflow-hidden bg-black ring-1 ring-white/20 shadow-[0_18px_50px_rgba(0,0,0,0.85)]'
+            : 'fixed -left-[9999px] top-0 w-[240px] h-[135px] opacity-0 pointer-events-none'
+        }
+      >
+        <div ref={mountYouTubeContainer} className="w-full h-full" />
       </div>
 
       {/* YouTube Full-Song API Key Settings Modal */}

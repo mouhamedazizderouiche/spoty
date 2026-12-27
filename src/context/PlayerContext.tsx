@@ -13,7 +13,7 @@ import { getDownload } from '../services/offlineDb';
 import { syncMediaSession, updateMediaPositionState } from '../services/mediaSession';
 import {
   loadYouTubeIframeApi,
-  searchYouTubeVideoId,
+  searchYouTubeVideoIds,
   type YTPlayerInstance,
 } from '../services/youtubeApi';
 
@@ -79,6 +79,8 @@ export function PlayerProvider({
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const ytTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const ytCandidatesRef = useRef<string[]>([]);
+  const ytCandidateIdxRef = useRef(0);
   const youtubeApiKeyRef = useRef(youtubeApiKey);
   youtubeApiKeyRef.current = youtubeApiKey;
 
@@ -192,6 +194,22 @@ export function PlayerProvider({
                 }
               }
             },
+            onError: () => {
+              // Auto-fallback to next embeddable candidate if label blocked embedding (101/150)
+              const nextIdx = ytCandidateIdxRef.current + 1;
+              if (nextIdx < ytCandidatesRef.current.length && ytPlayerRef.current) {
+                ytCandidateIdxRef.current = nextIdx;
+                const fallbackId = ytCandidatesRef.current[nextIdx];
+                setActiveYouTubeId(fallbackId);
+                ytPlayerRef.current.loadVideoById(fallbackId);
+              } else {
+                setIsLoading(false);
+                setIsPlaying(false);
+                const msg = 'YouTube video could not be embedded for this track.';
+                setError(msg);
+                onPlayerError?.(msg);
+              }
+            },
           },
         });
       }
@@ -259,19 +277,24 @@ export function PlayerProvider({
           onPlayerError?.(msg);
           return;
         }
-        const vid =
-          track.youtubeVideoId ||
-          (await searchYouTubeVideoId(track.title, track.artist, youtubeApiKeyRef.current));
+        const searchRes = track.youtubeVideoId
+          ? { videoIds: [track.youtubeVideoId] }
+          : await searchYouTubeVideoIds(track.title, track.artist, youtubeApiKeyRef.current);
         if (seq !== loadSeqRef.current) return;
-        if (!vid) {
+        if (searchRes.videoIds.length === 0) {
           stopYouTube();
           setIsLoading(false);
           setIsPlaying(false);
-          const msg = 'No full-length YouTube stream was found for this song (check your YouTube API key/quota).';
+          const msg =
+            searchRes.error ||
+            'No embeddable full-length YouTube stream was found for this song.';
           setError(msg);
           onPlayerError?.(msg);
           return;
         }
+        const vid = searchRes.videoIds[0];
+        ytCandidatesRef.current = searchRes.videoIds;
+        ytCandidateIdxRef.current = 0;
         audio.pause();
         revokeCurrentObjectUrl();
         setIsOfflineSource(false);
@@ -287,7 +310,9 @@ export function PlayerProvider({
           stopYouTube();
           setIsLoading(false);
           setIsPlaying(false);
-          setError('Unable to start full-length YouTube playback for this song.');
+          const msg = 'Unable to start YouTube player. Please check your browser shields/extensions.';
+          setError(msg);
+          onPlayerError?.(msg);
           return;
         }
       }

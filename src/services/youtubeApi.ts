@@ -1,4 +1,64 @@
-const ytCache = new Map<string, string | null>();
+export interface YouTubeSearchResult {
+  videoIds: string[];
+  error?: string;
+}
+
+const ytCache = new Map<string, YouTubeSearchResult>();
+
+export async function searchYouTubeVideoIds(
+  title: string,
+  artist: string,
+  apiKey: string,
+  signal?: AbortSignal
+): Promise<YouTubeSearchResult> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
+    return { videoIds: [], error: 'No YouTube API key configured.' };
+  }
+
+  const cacheKey = `${artist.toLowerCase().trim()}::${title.toLowerCase().trim()}`;
+  const cached = ytCache.get(cacheKey);
+  if (cached && cached.videoIds.length > 0) {
+    return cached;
+  }
+
+  const url = new URL('https://www.googleapis.com/youtube/v3/search');
+  url.searchParams.set('part', 'snippet');
+  url.searchParams.set('type', 'video');
+  url.searchParams.set('videoEmbeddable', 'true');
+  url.searchParams.set('maxResults', '5');
+  url.searchParams.set('q', `${artist} ${title} audio`);
+  url.searchParams.set('key', trimmedKey);
+
+  try {
+    const res = await fetch(url.toString(), { signal });
+    const json = (await res.json()) as {
+      items?: { id?: { videoId?: string } }[];
+      error?: { message?: string; errors?: { reason?: string }[] };
+    };
+
+    if (!res.ok) {
+      const reason = json.error?.errors?.[0]?.reason;
+      const msg =
+        reason === 'quotaExceeded'
+          ? 'YouTube API daily quota reached (resets tomorrow).'
+          : json.error?.message || `YouTube API error (${res.status})`;
+      return { videoIds: [], error: msg };
+    }
+
+    const videoIds = (json.items || [])
+      .map((i) => i.id?.videoId)
+      .filter((id): id is string => Boolean(id));
+
+    const result: YouTubeSearchResult = { videoIds };
+    if (videoIds.length > 0) {
+      ytCache.set(cacheKey, result);
+    }
+    return result;
+  } catch {
+    return { videoIds: [], error: 'Network error reaching YouTube Data API.' };
+  }
+}
 
 export async function searchYouTubeVideoId(
   title: string,
@@ -6,32 +66,8 @@ export async function searchYouTubeVideoId(
   apiKey: string,
   signal?: AbortSignal
 ): Promise<string | null> {
-  const trimmedKey = apiKey.trim();
-  if (!trimmedKey) return null;
-
-  const cacheKey = `${artist.toLowerCase().trim()}::${title.toLowerCase().trim()}`;
-  if (ytCache.has(cacheKey)) {
-    return ytCache.get(cacheKey) ?? null;
-  }
-
-  const url = new URL('https://www.googleapis.com/youtube/v3/search');
-  url.searchParams.set('part', 'snippet');
-  url.searchParams.set('type', 'video');
-  url.searchParams.set('videoCategoryId', '10'); // Music
-  url.searchParams.set('maxResults', '1');
-  url.searchParams.set('q', `${artist} ${title} official audio`);
-  url.searchParams.set('key', trimmedKey);
-
-  try {
-    const res = await fetch(url.toString(), { signal });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { items?: { id?: { videoId?: string } }[] };
-    const videoId = json.items?.[0]?.id?.videoId || null;
-    ytCache.set(cacheKey, videoId);
-    return videoId;
-  } catch {
-    return null;
-  }
+  const res = await searchYouTubeVideoIds(title, artist, apiKey, signal);
+  return res.videoIds[0] || null;
 }
 
 export interface YTPlayerInstance {
