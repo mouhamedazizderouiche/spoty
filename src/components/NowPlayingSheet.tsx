@@ -7,6 +7,7 @@ import {
   Gauge,
   Heart,
   ListMusic,
+  Mic2,
   Moon,
   Pause,
   Play,
@@ -25,6 +26,7 @@ import { useLibrary } from '../context/LibraryContext';
 import { extractDominantColor } from '../utils/colorExtract';
 import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
+import { fetchTrackLyrics, type TrackLyrics } from '../services/lyricsApi';
 import type { SleepTimerOption, ViewRoute } from '../types/music';
 
 interface NowPlayingSheetProps {
@@ -82,10 +84,51 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
   } = useLibrary();
 
   const [bgHex, setBgHex] = useState('#242424');
-  const [subPanel, setSubPanel] = useState<'none' | 'queue' | 'sleep' | 'speed'>('none');
+  const [subPanel, setSubPanel] = useState<'none' | 'queue' | 'sleep' | 'speed' | 'lyrics'>('none');
+  const [lyrics, setLyrics] = useState<TrackLyrics | null>(null);
+  const [lyricsLoading, setLyricsLoading] = useState(false);
   const [dragY, setDragY] = useState(0);
   const touchStartYRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!currentTrack || currentTrack.isLive) {
+      setLyrics(null);
+      setLyricsLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setLyricsLoading(true);
+    setLyrics(null);
+    fetchTrackLyrics(currentTrack.title, currentTrack.artist, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) {
+          setLyrics(res);
+          setLyricsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setLyricsLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.isLive]);
+
+  const activeLyricIndex = (() => {
+    if (!lyrics?.synced.length) return -1;
+    let idx = -1;
+    for (let i = 0; i < lyrics.synced.length; i++) {
+      if (currentTime >= lyrics.synced[i].time) idx = i;
+      else break;
+    }
+    return idx;
+  })();
+
+  useEffect(() => {
+    if (subPanel === 'lyrics' && activeLyricRef.current) {
+      activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeLyricIndex, subPanel]);
 
   useEffect(() => {
     if (!currentTrack?.artwork) {
@@ -392,6 +435,20 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
 
             <button
               type="button"
+              aria-label="Open lyrics"
+              onClick={() => setSubPanel(subPanel === 'lyrics' ? 'none' : 'lyrics')}
+              className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-full bg-white/10 active:scale-95 transition ${
+                subPanel === 'lyrics' || lyrics
+                  ? 'text-[#1ed760]'
+                  : 'text-white/80 hover:text-white'
+              }`}
+            >
+              <Mic2 className="w-4 h-4" />
+              <span>Lyrics</span>
+            </button>
+
+            <button
+              type="button"
               aria-label="Open queue"
               onClick={() => setSubPanel(subPanel === 'queue' ? 'none' : 'queue')}
               className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-full bg-white/10 active:scale-95 transition ${
@@ -402,6 +459,51 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
               <span>Queue ({queue.length})</span>
             </button>
           </div>
+
+          {/* Spotify-style Live Lyrics Preview Card */}
+          {!currentTrack.isLive && (
+            <button
+              type="button"
+              onClick={() => setSubPanel('lyrics')}
+              style={{ backgroundColor: bgHex }}
+              className="w-full text-left rounded-[12px] p-4 space-y-2.5 shadow-lg active:scale-[0.99] transition border border-white/10"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-white/90">
+                  Lyrics
+                </span>
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-black/30 text-white">
+                  {lyrics?.synced.length ? 'Live Synced' : 'Expand'}
+                </span>
+              </div>
+              {lyricsLoading ? (
+                <p className="text-sm font-semibold text-white/70">Searching LRCLIB lyrics...</p>
+              ) : lyrics?.synced.length ? (
+                <div className="space-y-1.5">
+                  {lyrics.synced
+                    .slice(Math.max(0, activeLyricIndex), Math.max(0, activeLyricIndex) + 3)
+                    .map((line, i) => (
+                      <p
+                        key={`${line.time}-${i}`}
+                        className={`text-[17px] font-extrabold leading-snug ${
+                          i === 0 ? 'text-white' : 'text-white/60'
+                        }`}
+                      >
+                        {line.text}
+                      </p>
+                    ))}
+                </div>
+              ) : lyrics?.plain ? (
+                <p className="text-[15px] font-bold text-white/90 line-clamp-3 whitespace-pre-line">
+                  {lyrics.plain}
+                </p>
+              ) : (
+                <p className="text-sm font-medium text-white/70">
+                  No synced lyrics found for this track yet.
+                </p>
+              )}
+            </button>
+          )}
 
           {/* Spotify-style scrollable Track Info Card */}
           <div className="mt-4 rounded-[12px] bg-[#1f1f1f]/90 border border-white/5 p-4 space-y-3">
@@ -453,7 +555,9 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                   ? 'Up Next'
                   : subPanel === 'sleep'
                     ? 'Sleep Timer'
-                    : 'Playback Speed'}
+                    : subPanel === 'lyrics'
+                      ? 'Live Lyrics (LRCLIB)'
+                      : 'Playback Speed'}
               </h3>
               <div className="flex items-center gap-2">
                 {subPanel === 'queue' && queue.length > 1 && (
@@ -536,6 +640,43 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                     {sleepTimer === opt.value && <span className="text-xs">Active</span>}
                   </button>
                 ))}
+              </div>
+            )}
+
+            {subPanel === 'lyrics' && (
+              <div className="overflow-y-auto mt-3 space-y-3 pr-1">
+                {lyricsLoading ? (
+                  <p className="text-sm text-[#b3b3b3] py-8 text-center">Loading lyrics...</p>
+                ) : lyrics?.synced.length ? (
+                  lyrics.synced.map((line, idx) => {
+                    const isCurrent = idx === activeLyricIndex;
+                    return (
+                      <button
+                        key={`${line.time}-${idx}`}
+                        ref={isCurrent ? activeLyricRef : undefined}
+                        type="button"
+                        onClick={() => seek(line.time)}
+                        className={`block w-full text-left text-[20px] font-extrabold leading-snug transition-all duration-200 ${
+                          isCurrent
+                            ? 'text-white scale-[1.01]'
+                            : idx < activeLyricIndex
+                              ? 'text-white/45 hover:text-white/75'
+                              : 'text-white/65 hover:text-white'
+                        }`}
+                      >
+                        {line.text}
+                      </button>
+                    );
+                  })
+                ) : lyrics?.plain ? (
+                  <p className="text-[16px] font-semibold text-white/85 whitespace-pre-line leading-relaxed">
+                    {lyrics.plain}
+                  </p>
+                ) : (
+                  <p className="text-sm text-[#b3b3b3] py-8 text-center">
+                    No lyrics available for "{currentTrack.title}".
+                  </p>
+                )}
               </div>
             )}
 

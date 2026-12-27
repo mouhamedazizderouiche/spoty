@@ -16,7 +16,7 @@ import {
   getUndergroundTracks,
 } from '../services/audiusApi';
 import { getTunisianHighlights } from '../services/itunesApi';
-import { getTunisianRadioStations } from '../services/radioApi';
+import { getTunisianRadioStations, INSTANT_TUNISIAN_STATIONS } from '../services/radioApi';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { getTimeGreeting } from '../utils/format';
@@ -38,7 +38,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
   } = useLibrary();
 
   const [pill, setPill] = useState<HomePill>('all');
-  const [tunisianRadio, setTunisianRadio] = useState<Track[]>([]);
+  const [tunisianRadio, setTunisianRadio] = useState<Track[]>(INSTANT_TUNISIAN_STATIONS);
   const [tunisianTracks, setTunisianTracks] = useState<Track[]>([]);
   const [tunisianArtists, setTunisianArtists] = useState<Artist[]>([]);
   const [trending, setTrending] = useState<Track[]>([]);

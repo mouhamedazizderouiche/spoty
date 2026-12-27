@@ -110,10 +110,12 @@ export function PlayerProvider({
       setIsLoading(true);
 
       let downloaded;
-      try {
-        downloaded = await getDownload(track.id);
-      } catch {
-        downloaded = undefined;
+      if (!track.isLive && track.source !== 'radio') {
+        try {
+          downloaded = await getDownload(track.id);
+        } catch {
+          downloaded = undefined;
+        }
       }
 
       if (seq !== loadSeqRef.current) return;
@@ -123,6 +125,7 @@ export function PlayerProvider({
       if (downloaded?.audioBlob) {
         const blobUrl = URL.createObjectURL(downloaded.audioBlob);
         objectUrlRef.current = blobUrl;
+        audio.preload = 'metadata';
         audio.src = blobUrl;
         setIsOfflineSource(true);
       } else {
@@ -150,6 +153,7 @@ export function PlayerProvider({
             return;
           }
         }
+        audio.preload = track.isLive ? 'auto' : 'metadata';
         audio.src = resolvedUrl || getStreamUrl(track.id);
         setDuration(resolvedDuration);
         setIsOfflineSource(false);
@@ -352,7 +356,15 @@ export function PlayerProvider({
       }
       void next();
     };
-    const onPlayEvent = () => setIsPlaying(true);
+    const onPlayEvent = () => {
+      setIsPlaying(true);
+      setIsLoading(false);
+    };
+    const onWaitingEvent = () => setIsLoading(true);
+    const onPlayingEvent = () => {
+      setIsPlaying(true);
+      setIsLoading(false);
+    };
     const onPauseEvent = () => setIsPlaying(false);
     const onErrorEvent = () => {
       setIsLoading(false);
@@ -363,6 +375,8 @@ export function PlayerProvider({
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('play', onPlayEvent);
+    audio.addEventListener('playing', onPlayingEvent);
+    audio.addEventListener('waiting', onWaitingEvent);
     audio.addEventListener('pause', onPauseEvent);
     audio.addEventListener('error', onErrorEvent);
 
@@ -371,6 +385,8 @@ export function PlayerProvider({
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('play', onPlayEvent);
+      audio.removeEventListener('playing', onPlayingEvent);
+      audio.removeEventListener('waiting', onWaitingEvent);
       audio.removeEventListener('pause', onPauseEvent);
       audio.removeEventListener('error', onErrorEvent);
     };

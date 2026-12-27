@@ -142,7 +142,7 @@ export function DetailView({ route, onBack }: DetailViewProps) {
         setArtwork(init.avatar || FALLBACK_ARTWORK);
       }
       setLoading(true);
-      getAnyArtistWithTracks(route.artistId, ctrl.signal)
+      getAnyArtistWithTracks(route.artistId, init?.name, ctrl.signal)
         .then(({ artist, tracks: list }) => {
           setArtistObj(artist);
           setTitle(artist.name);

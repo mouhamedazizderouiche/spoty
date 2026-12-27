@@ -68,10 +68,49 @@ export async function searchAllCatalogs(
 
 export async function getAnyArtistWithTracks(
   artistId: string,
+  artistNameHint?: string,
   signal?: AbortSignal
 ): Promise<{ artist: Artist; tracks: Track[] }> {
-  if (artistId.startsWith('itunes-artist-')) {
-    return getItunesArtistWithTracks(artistId, signal);
+  const base = artistId.startsWith('itunes-artist-')
+    ? await getItunesArtistWithTracks(artistId, signal)
+    : await getArtistWithTracks(artistId, signal);
+
+  const name = (artistNameHint || base.artist.name || '').trim();
+  if (!name) return base;
+
+  // Also gather collaborations, other storefront songs, and full-length Audius tracks by this artist
+  const [extraItunes, extraAudius] = await Promise.allSettled([
+    searchItunesTracks(name, 200, 'US', signal),
+    searchCatalog(name, signal),
+  ]);
+
+  const needle = name.toLowerCase();
+  const seen = new Set<string>();
+  const merged: Track[] = [];
+  const pushUnique = (t: Track) => {
+    const key = `${t.title.toLowerCase().trim()}::${t.source}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    merged.push(t);
+  };
+
+  for (const t of base.tracks) pushUnique(t);
+
+  if (extraAudius.status === 'fulfilled') {
+    for (const t of extraAudius.value.tracks) {
+      if (t.artist.toLowerCase().includes(needle) || t.title.toLowerCase().includes(needle)) {
+        pushUnique(t);
+      }
+    }
   }
-  return getArtistWithTracks(artistId, signal);
+
+  if (extraItunes.status === 'fulfilled') {
+    for (const t of extraItunes.value.tracks) {
+      if (t.artist.toLowerCase().includes(needle)) {
+        pushUnique(t);
+      }
+    }
+  }
+
+  return { artist: base.artist, tracks: merged };
 }
