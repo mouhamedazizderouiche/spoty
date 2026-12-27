@@ -21,6 +21,8 @@ function mockContexts(offlineMode: boolean) {
     isPlaying: false,
     isLoading: false,
     isOfflineSource: false,
+    isYouTubePlayback: false,
+    activeYouTubeId: null,
     currentTime: 0,
     duration: 0,
     volume: 1,
@@ -44,6 +46,7 @@ function mockContexts(offlineMode: boolean) {
     clearQueue: vi.fn(),
     setPlaybackRate: vi.fn(),
     setSleepTimer: vi.fn(),
+    mountYouTubeContainer: vi.fn(),
   });
 
   vi.spyOn(LibraryCtx, 'useLibrary').mockReturnValue({
@@ -64,9 +67,11 @@ function mockContexts(offlineMode: boolean) {
     recentlyPlayed: [],
     savedArtists: [],
     offlineMode,
+    youtubeApiKey: '',
     totalBytes: 1,
     toast: null,
     showToast: vi.fn(),
+    setYouTubeApiKey: vi.fn(),
     toggleLike: vi.fn(),
     isLiked: () => false,
     isDownloaded: (id) => id === 'dl-1',

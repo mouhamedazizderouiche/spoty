@@ -12,9 +12,10 @@ import { LibraryView } from './views/LibraryView';
 import { DetailView } from './views/DetailView';
 
 function SpotyContent() {
-  const { offlineMode, recordPlay, toast } = useLibrary();
+  const { offlineMode, youtubeApiKey, recordPlay, toast } = useLibrary();
   const [stack, setStack] = useState<ViewRoute[]>([{ kind: 'home' }]);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
 
   const current = stack[stack.length - 1];
   const activeTab: 'home' | 'search' | 'library' =
@@ -37,15 +38,30 @@ function SpotyContent() {
   };
 
   return (
-    <PlayerProvider offlineMode={offlineMode} onTrackPlayed={recordPlay}>
+    <PlayerProvider
+      offlineMode={offlineMode}
+      youtubeApiKey={youtubeApiKey}
+      onTrackPlayed={recordPlay}
+    >
       <AppShell
         activeTab={activeTab}
+        canGoBack={stack.length > 1}
+        onGoBack={goBack}
         onSelectTab={selectTab}
         onNavigate={navigate}
+        globalSearchQuery={globalSearchQuery}
+        onGlobalSearch={setGlobalSearchQuery}
+        onOpenNowPlaying={() => setNowPlayingOpen(true)}
         miniPlayer={<MiniPlayer onOpenNowPlaying={() => setNowPlayingOpen(true)} />}
       >
         {current.kind === 'home' && <HomeView onNavigate={navigate} />}
-        {current.kind === 'search' && <SearchView onNavigate={navigate} />}
+        {current.kind === 'search' && (
+          <SearchView
+            onNavigate={navigate}
+            externalQuery={globalSearchQuery}
+            onExternalQueryChange={setGlobalSearchQuery}
+          />
+        )}
         {current.kind === 'library' && <LibraryView onNavigate={navigate} />}
         {current.kind !== 'home' && current.kind !== 'search' && current.kind !== 'library' && (
           <DetailView route={current} onBack={goBack} />

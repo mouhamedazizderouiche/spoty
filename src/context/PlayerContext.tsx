@@ -11,12 +11,19 @@ import { getStreamUrl } from '../services/audiusApi';
 import { resolveArchiveStreamUrl } from '../services/archiveApi';
 import { getDownload } from '../services/offlineDb';
 import { syncMediaSession, updateMediaPositionState } from '../services/mediaSession';
+import {
+  loadYouTubeIframeApi,
+  searchYouTubeVideoId,
+  type YTPlayerInstance,
+} from '../services/youtubeApi';
 
 interface PlayerContextValue {
   currentTrack: Track | null;
   isPlaying: boolean;
   isLoading: boolean;
   isOfflineSource: boolean;
+  isYouTubePlayback: boolean;
+  activeYouTubeId: string | null;
   currentTime: number;
   duration: number;
   volume: number;
@@ -40,6 +47,7 @@ interface PlayerContextValue {
   clearQueue: () => void;
   setPlaybackRate: (rate: number) => void;
   setSleepTimer: (opt: SleepTimerOption) => void;
+  mountYouTubeContainer: (el: HTMLDivElement | null) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -47,12 +55,14 @@ const PlayerContext = createContext<PlayerContextValue | null>(null);
 interface PlayerProviderProps {
   children: React.ReactNode;
   offlineMode?: boolean;
+  youtubeApiKey?: string;
   onTrackPlayed?: (track: Track) => void;
 }
 
 export function PlayerProvider({
   children,
   offlineMode = false,
+  youtubeApiKey = '',
   onTrackPlayed,
 }: PlayerProviderProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -64,11 +74,18 @@ export function PlayerProvider({
   const objectUrlRef = useRef<string | null>(null);
   const loadSeqRef = useRef(0);
   const sleepTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const ytContainerRef = useRef<HTMLDivElement | null>(null);
+  const ytTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const youtubeApiKeyRef = useRef(youtubeApiKey);
+  youtubeApiKeyRef.current = youtubeApiKey;
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isOfflineSource, setIsOfflineSource] = useState(false);
+  const [activeYouTubeId, setActiveYouTubeId] = useState<string | null>(null);
+  const isYouTubePlayback = activeYouTubeId !== null;
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(1);
@@ -100,6 +117,104 @@ export function PlayerProvider({
     }
   }, []);
 
+  const stopYouTube = useCallback(() => {
+    if (ytTimerRef.current) {
+      clearInterval(ytTimerRef.current);
+      ytTimerRef.current = null;
+    }
+    try {
+      ytPlayerRef.current?.stopVideo();
+    } catch {
+      // ignore
+    }
+    setActiveYouTubeId(null);
+  }, []);
+
+  const nextRef = useRef<() => Promise<void>>(async () => {});
+
+  const startYouTubeVideo = useCallback(
+    async (videoId: string) => {
+      await loadYouTubeIframeApi();
+      const container = ytContainerRef.current;
+      if (!container) return;
+
+      const win = window as unknown as {
+        YT: {
+          Player: new (
+            el: HTMLElement,
+            opts: Record<string, unknown>
+          ) => YTPlayerInstance;
+        };
+      };
+
+      if (ytPlayerRef.current) {
+        ytPlayerRef.current.loadVideoById(videoId);
+        ytPlayerRef.current.setVolume(Math.round(volume * 100));
+        ytPlayerRef.current.setPlaybackRate(playbackRate);
+      } else {
+        container.innerHTML = '';
+        const host = document.createElement('div');
+        container.appendChild(host);
+        ytPlayerRef.current = new win.YT.Player(host, {
+          videoId,
+          width: '100%',
+          height: '100%',
+          playerVars: {
+            autoplay: 1,
+            playsinline: 1,
+            rel: 0,
+            modestbranding: 1,
+          },
+          events: {
+            onReady: (ev: { target: YTPlayerInstance }) => {
+              ev.target.setVolume(Math.round(volume * 100));
+              ev.target.setPlaybackRate(playbackRate);
+              ev.target.playVideo();
+            },
+            onStateChange: (ev: { data: number; target: YTPlayerInstance }) => {
+              if (ev.data === 1) {
+                setIsPlaying(true);
+                setIsLoading(false);
+                const d = ev.target.getDuration();
+                if (d > 0) setDuration(d);
+              } else if (ev.data === 2) {
+                setIsPlaying(false);
+              } else if (ev.data === 3) {
+                setIsLoading(true);
+              } else if (ev.data === 0) {
+                if (sleepTimerRef.current === 'end') {
+                  setSleepTimerState(null);
+                  setIsPlaying(false);
+                } else {
+                  void nextRef.current();
+                }
+              }
+            },
+          },
+        });
+      }
+
+      if (ytTimerRef.current) clearInterval(ytTimerRef.current);
+      ytTimerRef.current = setInterval(() => {
+        const p = ytPlayerRef.current;
+        if (!p) return;
+        try {
+          const t = p.getCurrentTime();
+          const d = p.getDuration();
+          if (Number.isFinite(t)) setCurrentTime(t);
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        } catch {
+          // ignore
+        }
+      }, 300);
+    },
+    [playbackRate, volume]
+  );
+
+  const mountYouTubeContainer = useCallback((el: HTMLDivElement | null) => {
+    ytContainerRef.current = el;
+  }, []);
+
   const loadAndPlay = useCallback(
     async (track: Track) => {
       const audio = audioRef.current;
@@ -120,6 +235,31 @@ export function PlayerProvider({
 
       if (seq !== loadSeqRef.current) return;
 
+      // Official YouTube Full-Song Mode for preview tracks when user configured a free YT API key
+      if (!downloaded?.audioBlob && !offlineModeRef.current && track.isPreview && youtubeApiKeyRef.current) {
+        const vid =
+          track.youtubeVideoId ||
+          (await searchYouTubeVideoId(track.title, track.artist, youtubeApiKeyRef.current));
+        if (seq !== loadSeqRef.current) return;
+        if (vid) {
+          audio.pause();
+          revokeCurrentObjectUrl();
+          setIsOfflineSource(false);
+          setActiveYouTubeId(vid);
+          setCurrentTrack({ ...track, youtubeVideoId: vid, isPreview: false });
+          setCurrentTime(0);
+          setDuration(track.duration || 0);
+          try {
+            await startYouTubeVideo(vid);
+            onTrackPlayed?.({ ...track, youtubeVideoId: vid, isPreview: false });
+            return;
+          } catch {
+            stopYouTube();
+          }
+        }
+      }
+
+      stopYouTube();
       revokeCurrentObjectUrl();
 
       if (downloaded?.audioBlob) {
@@ -199,8 +339,19 @@ export function PlayerProvider({
   );
 
   const togglePlay = useCallback(async () => {
+    if (!currentTrack) return;
+    if (activeYouTubeId && ytPlayerRef.current) {
+      if (isPlaying) {
+        ytPlayerRef.current.pauseVideo();
+        setIsPlaying(false);
+      } else {
+        ytPlayerRef.current.playVideo();
+        setIsPlaying(true);
+      }
+      return;
+    }
     const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
+    if (!audio) return;
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
@@ -213,7 +364,7 @@ export function PlayerProvider({
         setError('Playback could not resume.');
       }
     }
-  }, [currentTrack, isPlaying]);
+  }, [activeYouTubeId, currentTrack, isPlaying]);
 
   const next = useCallback(async () => {
     const list = queueRef.current;
@@ -247,6 +398,7 @@ export function PlayerProvider({
     setQueueIndex(nextIdx);
     await loadAndPlay(list[nextIdx]);
   }, [loadAndPlay]);
+  nextRef.current = next;
 
   const prev = useCallback(async () => {
     const audio = audioRef.current;
@@ -265,18 +417,30 @@ export function PlayerProvider({
   }, [loadAndPlay]);
 
   const seek = useCallback((time: number) => {
+    if (activeYouTubeId && ytPlayerRef.current) {
+      ytPlayerRef.current.seekTo(Math.max(0, time), true);
+      setCurrentTime(Math.max(0, time));
+      return;
+    }
     const audio = audioRef.current;
     if (!audio) return;
     const clamped = Math.max(0, Math.min(time, Number.isFinite(audio.duration) ? audio.duration : time));
     audio.currentTime = clamped;
     setCurrentTime(clamped);
-  }, []);
+  }, [activeYouTubeId]);
 
   const setVolume = useCallback((v: number) => {
     const clamped = Math.max(0, Math.min(1, v));
     setVolumeState(clamped);
     if (audioRef.current) {
       audioRef.current.volume = clamped;
+    }
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setVolume(Math.round(clamped * 100));
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -417,6 +581,8 @@ export function PlayerProvider({
         isPlaying,
         isLoading,
         isOfflineSource,
+        isYouTubePlayback,
+        activeYouTubeId,
         currentTime,
         duration,
         volume,
@@ -440,6 +606,7 @@ export function PlayerProvider({
         clearQueue,
         setPlaybackRate,
         setSleepTimer,
+        mountYouTubeContainer,
       }}
     >
       {children}

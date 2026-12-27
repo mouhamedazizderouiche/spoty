@@ -8,11 +8,24 @@ export interface Track {
   duration: number;
   genre?: string;
   playCount?: number;
-  source: 'audius' | 'itunes' | 'archive' | 'radio' | 'local';
+  source: 'audius' | 'itunes' | 'deezer' | 'archive' | 'radio' | 'local';
   isPreview?: boolean;
   isLive?: boolean;
   archiveId?: string;
+  youtubeVideoId?: string;
+  rank?: number;
   streamUrl?: string;
+}
+
+export interface TrackCredit {
+  name: string;
+  role: string;
+}
+
+export interface TrackCreditsInfo {
+  credits: TrackCredit[];
+  releaseDate?: string;
+  label?: string;
 }
 
 export interface Playlist {
@@ -31,7 +44,7 @@ export interface Artist {
   name: string;
   handle: string;
   avatar: string;
-  source?: 'audius' | 'itunes';
+  source?: 'audius' | 'itunes' | 'deezer';
   followerCount?: number;
   trackCount?: number;
 }

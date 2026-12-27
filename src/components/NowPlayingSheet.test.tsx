@@ -26,6 +26,8 @@ describe('NowPlayingSheet', () => {
       isPlaying: true,
       isLoading: false,
       isOfflineSource: false,
+      isYouTubePlayback: false,
+      activeYouTubeId: null,
       currentTime: 45,
       duration: 215,
       volume: 1,
@@ -49,6 +51,7 @@ describe('NowPlayingSheet', () => {
       clearQueue: vi.fn(),
       setPlaybackRate: vi.fn(),
       setSleepTimer,
+      mountYouTubeContainer: vi.fn(),
     });
 
     vi.spyOn(LibraryCtx, 'useLibrary').mockReturnValue({
@@ -62,9 +65,11 @@ describe('NowPlayingSheet', () => {
       recentlyPlayed: [],
       savedArtists: [],
       offlineMode: false,
+      youtubeApiKey: '',
       totalBytes: 0,
       toast: null,
       showToast: vi.fn(),
+      setYouTubeApiKey: vi.fn(),
       toggleLike,
       isLiked: () => false,
       isDownloaded: () => false,

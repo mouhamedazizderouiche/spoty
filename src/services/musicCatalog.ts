@@ -1,6 +1,7 @@
 import type { Artist, Playlist, Track } from '../types/music';
 import { getArtistWithTracks, searchCatalog } from './audiusApi';
 import { getItunesArtistWithTracks, searchItunesTracks } from './itunesApi';
+import { getDeezerArtistWithTracks, searchDeezerCatalog } from './deezerApi';
 import { searchArchiveMusic } from './archiveApi';
 import { searchRadioStations } from './radioApi';
 
@@ -16,8 +17,9 @@ export async function searchAllCatalogs(
   const q = query.trim();
   if (!q) return { tracks: [], artists: [], playlists: [], radioStations: [] };
 
-  const [audiusRes, itunesRes, archiveRes, radioRes] = await Promise.allSettled([
+  const [audiusRes, deezerRes, itunesRes, archiveRes, radioRes] = await Promise.allSettled([
     searchCatalog(q, signal),
+    searchDeezerCatalog(q, 50),
     searchItunesTracks(q, 100, 'TN', signal),
     searchArchiveMusic(q, 15, signal),
     searchRadioStations(q, 15, signal),
@@ -27,6 +29,9 @@ export async function searchAllCatalogs(
   const audiusArtists = audiusRes.status === 'fulfilled' ? audiusRes.value.artists : [];
   const playlists = audiusRes.status === 'fulfilled' ? audiusRes.value.playlists : [];
 
+  const deezerTracks = deezerRes.status === 'fulfilled' ? deezerRes.value.tracks : [];
+  const deezerArtists = deezerRes.status === 'fulfilled' ? deezerRes.value.artists : [];
+
   const itunesTracks = itunesRes.status === 'fulfilled' ? itunesRes.value.tracks : [];
   const itunesArtists = itunesRes.status === 'fulfilled' ? itunesRes.value.artists : [];
   const archiveTracks = archiveRes.status === 'fulfilled' ? archiveRes.value : [];
@@ -35,20 +40,20 @@ export async function searchAllCatalogs(
   const seenKeys = new Set<string>();
   const mergedTracks: Track[] = [];
   const addUnique = (t: Track) => {
-    const key = `${t.artist.toLowerCase()}::${t.title.toLowerCase()}`;
+    const key = `${t.artist.toLowerCase().trim()}::${t.title.toLowerCase().trim()}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
     mergedTracks.push(t);
   };
 
-  // Prioritize full-length tracks (Audius & Internet Archive) first, then iTunes catalog
-  const fullTracks = [...audiusTracks, ...archiveTracks];
-  for (const t of fullTracks) addUnique(t);
+  // Full-length tracks first (Audius & Internet Archive), then Deezer MENA (has rank/duration) & iTunes
+  for (const t of [...audiusTracks, ...archiveTracks]) addUnique(t);
+  for (const t of deezerTracks) addUnique(t);
   for (const t of itunesTracks) addUnique(t);
 
   const seenArtists = new Set<string>();
   const mergedArtists: Artist[] = [];
-  for (const a of [...itunesArtists, ...audiusArtists]) {
+  for (const a of [...deezerArtists, ...itunesArtists, ...audiusArtists]) {
     const key = a.name.toLowerCase().trim();
     if (seenArtists.has(key)) continue;
     seenArtists.add(key);
@@ -68,15 +73,17 @@ export async function getAnyArtistWithTracks(
   artistNameHint?: string,
   signal?: AbortSignal
 ): Promise<{ artist: Artist; tracks: Track[] }> {
-  const base = artistId.startsWith('itunes-artist-')
-    ? await getItunesArtistWithTracks(artistId, signal)
-    : await getArtistWithTracks(artistId, signal);
+  const base = artistId.startsWith('deezer-artist-')
+    ? await getDeezerArtistWithTracks(artistId)
+    : artistId.startsWith('itunes-artist-')
+      ? await getItunesArtistWithTracks(artistId, signal)
+      : await getArtistWithTracks(artistId, signal);
 
   const name = (artistNameHint || base.artist.name || '').trim();
   if (!name) return base;
 
-  // Also gather collaborations, other storefront songs, and full-length Audius tracks by this artist
-  const [extraItunes, extraAudius] = await Promise.allSettled([
+  const [extraDeezer, extraItunes, extraAudius] = await Promise.allSettled([
+    searchDeezerCatalog(name, 50),
     searchItunesTracks(name, 200, 'US', signal),
     searchCatalog(name, signal),
   ]);
@@ -101,11 +108,15 @@ export async function getAnyArtistWithTracks(
     }
   }
 
+  if (extraDeezer.status === 'fulfilled') {
+    for (const t of extraDeezer.value.tracks) {
+      if (t.artist.toLowerCase().includes(needle)) pushUnique(t);
+    }
+  }
+
   if (extraItunes.status === 'fulfilled') {
     for (const t of extraItunes.value.tracks) {
-      if (t.artist.toLowerCase().includes(needle)) {
-        pushUnique(t);
-      }
+      if (t.artist.toLowerCase().includes(needle)) pushUnique(t);
     }
   }
 

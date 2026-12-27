@@ -27,7 +27,8 @@ import { extractDominantColor } from '../utils/colorExtract';
 import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
 import { fetchTrackLyrics, type TrackLyrics } from '../services/lyricsApi';
-import type { SleepTimerOption, ViewRoute } from '../types/music';
+import { fetchTrackCredits } from '../services/musicBrainzApi';
+import type { SleepTimerOption, TrackCreditsInfo, ViewRoute } from '../types/music';
 
 interface NowPlayingSheetProps {
   isOpen: boolean;
@@ -87,10 +88,25 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
   const [subPanel, setSubPanel] = useState<'none' | 'queue' | 'sleep' | 'speed' | 'lyrics'>('none');
   const [lyrics, setLyrics] = useState<TrackLyrics | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [credits, setCredits] = useState<TrackCreditsInfo | null>(null);
   const [dragY, setDragY] = useState(0);
   const touchStartYRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!currentTrack || currentTrack.isLive) {
+      setCredits(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetchTrackCredits(currentTrack.title, currentTrack.artist, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setCredits(res);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.isLive]);
 
   useEffect(() => {
     if (!currentTrack || currentTrack.isLive) {
@@ -192,7 +208,7 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
         transition: dragY > 0 ? 'none' : 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)',
       }}
     >
-      <div className="flex flex-col flex-1 w-full max-w-lg mx-auto px-6 pt-safe pb-safe">
+      <div className="flex flex-col flex-1 w-full max-w-4xl mx-auto px-6 pt-safe pb-safe">
         {/* Subtle iOS swipe pill */}
         <div className="flex justify-center pt-1 pb-1">
           <div className="w-10 h-1 rounded-full bg-white/25" />
@@ -507,34 +523,82 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
             </button>
           )}
 
-          {/* Spotify-style scrollable Track Info Card */}
-          <div className="mt-4 rounded-[12px] bg-[#1f1f1f]/90 border border-white/5 p-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white/70">
-              <Disc3 className="w-4 h-4 text-[#1ed760]" />
-              <span>Track Details</span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-white truncate">{currentTrack.artist}</p>
-                <p className="text-xs text-[#b3b3b3] mt-0.5">
-                  {currentTrack.source === 'itunes'
-                    ? 'Global & Tunisian Catalog (30s High-Quality Preview)'
-                    : currentTrack.source === 'local'
-                      ? 'Imported Local Audio File (Full Length)'
-                      : 'Audius Open Music Catalog (Full Length)'}
-                </p>
+          {/* Spotify Cinema 2-Column Credits & Next in Queue Cards (Screenshot 1) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+            <div className="rounded-[12px] bg-[#181818]/90 border border-white/5 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-base font-bold text-white">Credits</span>
+                {currentTrack.artistId && onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onNavigate({ kind: 'artist', artistId: currentTrack.artistId! });
+                    }}
+                    className="text-xs font-bold text-[#b3b3b3] hover:text-white"
+                  >
+                    View Artist
+                  </button>
+                )}
               </div>
-              {currentTrack.artistId && onNavigate && (
+              <div className="space-y-2.5">
+                {(credits?.credits.length
+                  ? credits.credits
+                  : [{ name: currentTrack.artist, role: 'Main Artist' }]
+                ).map((c, idx) => (
+                  <div key={`${c.name}-${idx}`} className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white truncate">{c.name}</p>
+                      <p className="text-xs text-[#b3b3b3]">{c.role}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {(credits?.label || credits?.releaseDate) && (
+                <p className="text-xs text-[#b3b3b3] pt-2 border-t border-white/10">
+                  {credits.label ? `${credits.label}` : ''}
+                  {credits.label && credits.releaseDate ? ' • ' : ''}
+                  {credits.releaseDate || ''}
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-[12px] bg-[#181818]/90 border border-white/5 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-base font-bold text-white">Next in queue</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    onClose();
-                    onNavigate({ kind: 'artist', artistId: currentTrack.artistId! });
-                  }}
-                  className="px-3.5 py-1.5 rounded-full border border-white/30 text-xs font-bold text-white hover:bg-white/10 shrink-0"
+                  onClick={() => setSubPanel('queue')}
+                  className="text-xs font-bold text-[#b3b3b3] hover:text-white"
                 >
-                  View Artist
+                  Open queue
                 </button>
+              </div>
+              {queueIndex >= 0 && queueIndex + 1 < queue.length ? (
+                <button
+                  type="button"
+                  onClick={() => void playTrack(queue[queueIndex + 1], queue)}
+                  className="w-full flex items-center gap-3 p-2 -m-2 rounded-[8px] hover:bg-white/10 text-left transition"
+                >
+                  <img
+                    src={queue[queueIndex + 1].artwork || FALLBACK_ARTWORK}
+                    alt={queue[queueIndex + 1].title}
+                    className="w-12 h-12 rounded-[6px] object-cover shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white truncate">
+                      {queue[queueIndex + 1].title}
+                    </p>
+                    <p className="text-xs text-[#b3b3b3] truncate">
+                      {queue[queueIndex + 1].artist}
+                    </p>
+                  </div>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 text-xs text-[#b3b3b3] py-2">
+                  <Disc3 className="w-4 h-4 text-[#1ed760]" />
+                  <span>End of queue — add songs from any playlist or search.</span>
+                </div>
               )}
             </div>
           </div>

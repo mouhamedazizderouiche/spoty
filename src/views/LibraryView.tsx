@@ -4,6 +4,7 @@ import {
   FolderUp,
   HardDrive,
   Heart,
+  KeyRound,
   ListMusic,
   Plus,
   Trash2,
@@ -28,8 +29,10 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
     importedTracks,
     savedArtists,
     offlineMode,
+    youtubeApiKey,
     totalBytes,
     setOfflineMode,
+    setYouTubeApiKey,
     createPlaylist,
     clearDownloads,
     importFiles,
@@ -38,6 +41,7 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
   const [chip, setChip] = useState<FilterChip>('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [playlistName, setPlaylistName] = useState('');
+  const [ytDraft, setYtDraft] = useState(youtubeApiKey);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleCreate = async () => {
@@ -154,6 +158,35 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
               <span>Clear</span>
             </button>
           )}
+        </div>
+
+        {/* YouTube Full-Song Mode API Key (Mobile & Desktop) */}
+        <div className="pt-2.5 border-t border-white/10 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white">
+              <KeyRound className="w-4 h-4 text-[#1ed760]" />
+              <span>YouTube Full-Song Mode</span>
+            </div>
+            <span className="text-[11px] font-semibold text-[#1ed760]">
+              {youtubeApiKey ? 'Active' : 'Optional (Free)'}
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={ytDraft}
+              onChange={(e) => setYtDraft(e.target.value)}
+              placeholder="Paste free YouTube Data API v3 key"
+              className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#121212] border border-white/10 text-xs text-white focus:border-[#1ed760] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setYouTubeApiKey(ytDraft)}
+              className="px-3.5 py-2 rounded-lg bg-[#1ed760] text-black text-xs font-bold shrink-0"
+            >
+              Save
+            </button>
+          </div>
         </div>
       </div>
 

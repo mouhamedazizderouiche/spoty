@@ -1,24 +1,122 @@
-import React from 'react';
-import { Home, Library, Search, WifiOff } from 'lucide-react';
-import type { ViewRoute } from '../types/music';
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowDownCircle,
+  BadgeCheck,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  FolderUp,
+  Heart,
+  Home,
+  KeyRound,
+  Library,
+  ListMusic,
+  Maximize2,
+  Mic2,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  Repeat1,
+  Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import type { TrackCreditsInfo, ViewRoute } from '../types/music';
 import { useLibrary } from '../context/LibraryContext';
+import { usePlayer } from '../context/PlayerContext';
+import { formatDuration } from '../utils/format';
+import { FALLBACK_ARTWORK } from '../services/audiusApi';
+import { fetchTrackCredits } from '../services/musicBrainzApi';
 
 interface AppShellProps {
   activeTab: 'home' | 'search' | 'library';
+  canGoBack: boolean;
+  onGoBack: () => void;
   onSelectTab: (tab: 'home' | 'search' | 'library') => void;
   onNavigate: (route: ViewRoute) => void;
+  onGlobalSearch: (q: string) => void;
+  globalSearchQuery: string;
+  onOpenNowPlaying: () => void;
   miniPlayer: React.ReactNode;
   children: React.ReactNode;
 }
 
 export function AppShell({
   activeTab,
+  canGoBack,
+  onGoBack,
   onSelectTab,
   onNavigate,
+  onGlobalSearch,
+  globalSearchQuery,
+  onOpenNowPlaying,
   miniPlayer,
   children,
 }: AppShellProps) {
-  const { offlineMode, playlists, downloadedTracks, likedTracks } = useLibrary();
+  const {
+    offlineMode,
+    youtubeApiKey,
+    setYouTubeApiKey,
+    playlists,
+    downloadedTracks,
+    importedTracks,
+    likedTracks,
+    savedArtists,
+    isLiked,
+    toggleLike,
+    createPlaylist,
+  } = useLibrary();
+
+  const {
+    currentTrack,
+    isPlaying,
+    isLoading,
+    isYouTubePlayback,
+    currentTime,
+    duration,
+    volume,
+    shuffle,
+    repeat,
+    queue,
+    queueIndex,
+    togglePlay,
+    next,
+    prev,
+    seek,
+    setVolume,
+    toggleShuffle,
+    cycleRepeat,
+    playTrack,
+    mountYouTubeContainer,
+  } = usePlayer();
+
+  const [libChip, setLibChip] = useState<'all' | 'playlists' | 'downloads' | 'artists'>('all');
+  const [ytModalOpen, setYtModalOpen] = useState(false);
+  const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
+  const [credits, setCredits] = useState<TrackCreditsInfo | null>(null);
+
+  useEffect(() => {
+    setYtKeyDraft(youtubeApiKey);
+  }, [youtubeApiKey]);
+
+  useEffect(() => {
+    if (!currentTrack || currentTrack.isLive) {
+      setCredits(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetchTrackCredits(currentTrack.title, currentTrack.artist, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setCredits(res);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.isLive]);
 
   const navItems: { id: 'home' | 'search' | 'library'; label: string; Icon: typeof Home }[] = [
     { id: 'home', label: 'Home', Icon: Home },
@@ -26,92 +124,628 @@ export function AppShell({
     { id: 'library', label: 'Your Library', Icon: Library },
   ];
 
+  const nextTrack = queueIndex >= 0 && queueIndex + 1 < queue.length ? queue[queueIndex + 1] : null;
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
   return (
-    <div className="h-[100dvh] w-full flex flex-col bg-[#121212] text-white overflow-hidden">
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* Desktop Spotify Left Sidebar */}
-        <aside className="hidden md:flex md:flex-col w-64 shrink-0 bg-black p-2 gap-2">
-          <div className="bg-[#121212] rounded-[8px] p-3 space-y-1">
-            <div className="flex items-center gap-2.5 px-3 py-2 mb-1">
-              <img src="/icons/icon-192.png" alt="Spoty" className="w-7 h-7 rounded-full" />
-              <span className="text-lg font-bold tracking-tight">Spoty</span>
-              {offlineMode && (
-                <span className="ml-auto text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#1ed760]/15 text-[#1ed760]">
-                  Offline
-                </span>
-              )}
-            </div>
-            {navItems.map(({ id, label, Icon }) => (
+    <div className="h-[100dvh] w-full flex flex-col bg-black text-white overflow-hidden">
+      {/* Desktop Top Global Spotify Header (Screenshot 2) */}
+      <header className="hidden md:flex h-16 shrink-0 bg-black px-3 items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Go back"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            className="w-8 h-8 rounded-full bg-[#121212] flex items-center justify-center text-[#b3b3b3] hover:text-white disabled:opacity-35 transition"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Forward"
+            disabled
+            className="w-8 h-8 rounded-full bg-[#121212] flex items-center justify-center text-[#b3b3b3] opacity-35"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Center Home + Pill Search Bar */}
+        <div className="flex items-center gap-2 flex-1 max-w-[540px]">
+          <button
+            type="button"
+            aria-label="Home"
+            onClick={() => onSelectTab('home')}
+            className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 transition ${
+              activeTab === 'home'
+                ? 'bg-[#282828] text-white'
+                : 'bg-[#1f1f1f] text-[#b3b3b3] hover:text-white hover:scale-105'
+            }`}
+          >
+            <Home className="w-5 h-5" />
+          </button>
+
+          <div className="relative flex-1">
+            <Search className="w-5 h-5 text-[#b3b3b3] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={globalSearchQuery}
+              onFocus={() => {
+                if (activeTab !== 'search') onSelectTab('search');
+              }}
+              onChange={(e) => {
+                onGlobalSearch(e.target.value);
+                if (activeTab !== 'search') onSelectTab('search');
+              }}
+              placeholder="What do you want to play?"
+              className="w-full h-12 pl-11 pr-10 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] focus:bg-[#2a2a2a] focus:ring-2 focus:ring-white/80 text-[14.5px] text-white placeholder:text-[#b3b3b3] focus:outline-none transition"
+            />
+            {globalSearchQuery && (
               <button
-                key={id}
                 type="button"
-                onClick={() => onSelectTab(id)}
-                className={`w-full flex items-center gap-4 px-3 py-2.5 rounded-[6px] text-sm font-bold transition ${
-                  activeTab === id
-                    ? 'text-white bg-[#1f1f1f]'
-                    : 'text-[#b3b3b3] hover:text-white'
+                aria-label="Clear search"
+                onClick={() => onGlobalSearch('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#b3b3b3] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right Actions: YouTube Full-Song Key + Avatar */}
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setYtModalOpen(true)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition ${
+              youtubeApiKey
+                ? 'bg-[#1ed760]/15 text-[#1ed760] border border-[#1ed760]/30'
+                : 'bg-[#1f1f1f] text-[#b3b3b3] hover:text-white'
+            }`}
+            title="Configure free YouTube API key for full-length songs"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>{youtubeApiKey ? 'Full Songs ON' : 'YouTube Key'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab('library')}
+            className="w-9 h-9 rounded-full bg-[#1f1f1f] hover:scale-105 transition flex items-center justify-center overflow-hidden border border-white/10"
+            title="Your Library"
+          >
+            <img src="/icons/icon-192.png" alt="Spoty" className="w-7 h-7 rounded-full" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main 3-Column Spotify Workspace */}
+      <div className="flex flex-1 min-h-0 md:px-2 md:gap-2 overflow-hidden">
+        {/* Left Sidebar — Your Library (Screenshot 2) */}
+        <aside className="hidden md:flex md:flex-col w-[280px] lg:w-[300px] shrink-0 bg-[#121212] rounded-[8px] overflow-hidden">
+          <div className="p-4 pb-2 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => onSelectTab('library')}
+              className="flex items-center gap-2.5 text-[#b3b3b3] hover:text-white font-bold text-[15px] transition"
+            >
+              <Library className="w-5 h-5" />
+              <span>Your Library</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Create playlist"
+              onClick={() => void createPlaylist(`My Playlist #${playlists.length + 1}`)}
+              className="w-8 h-8 rounded-full hover:bg-[#1f1f1f] flex items-center justify-center text-[#b3b3b3] hover:text-white transition"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="px-3 pb-3 flex gap-1.5 overflow-x-auto no-scrollbar">
+            {(['all', 'playlists', 'downloads', 'artists'] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setLibChip(c)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold capitalize shrink-0 transition ${
+                  libChip === c
+                    ? 'bg-white text-black'
+                    : 'bg-[#232323] text-white hover:bg-[#2e2e2e]'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span>{label}</span>
+                {c}
               </button>
             ))}
           </div>
 
-          <div className="flex-1 bg-[#121212] rounded-[8px] p-3 overflow-y-auto space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#b3b3b3] px-2">
-              Quick Access
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigate({ kind: 'collection', collection: 'liked' })}
-              className="w-full text-left px-2 py-2 rounded-[6px] hover:bg-[#1f1f1f] text-sm flex items-center justify-between"
-            >
-              <span className="font-medium truncate">Liked Songs</span>
-              <span className="text-xs text-[#b3b3b3]">{likedTracks.length}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate({ kind: 'collection', collection: 'downloads' })}
-              className="w-full text-left px-2 py-2 rounded-[6px] hover:bg-[#1f1f1f] text-sm flex items-center justify-between"
-            >
-              <span className="font-medium truncate text-[#1ed760]">Downloads</span>
-              <span className="text-xs text-[#b3b3b3]">{downloadedTracks.length}</span>
-            </button>
-            {playlists.map((pl) => (
+          <div className="flex-1 overflow-y-auto px-2 pb-4 space-y-1">
+            {(libChip === 'all' || libChip === 'playlists') && (
               <button
-                key={pl.id}
                 type="button"
-                onClick={() =>
-                  onNavigate({ kind: 'playlist', playlistId: pl.id, isLocal: true, initialPlaylist: pl })
-                }
-                className="w-full text-left px-2 py-2 rounded-[6px] hover:bg-[#1f1f1f] text-sm text-[#b3b3b3] hover:text-white truncate"
+                onClick={() => onNavigate({ kind: 'collection', collection: 'liked' })}
+                className="w-full flex items-center gap-3 p-2 rounded-[6px] hover:bg-[#1f1f1f] text-left transition"
               >
-                {pl.name}
+                <div className="w-12 h-12 rounded-[6px] bg-gradient-to-br from-[#450af5] to-[#c4efd9] flex items-center justify-center shrink-0">
+                  <Heart className="w-5 h-5 text-white fill-white" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[14.5px] font-semibold text-[#1ed760] truncate">Liked Songs</p>
+                  <p className="text-xs text-[#b3b3b3] truncate">
+                    Playlist • {likedTracks.length} songs
+                  </p>
+                </div>
               </button>
-            ))}
+            )}
+
+            {(libChip === 'all' || libChip === 'downloads') && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ kind: 'collection', collection: 'downloads' })}
+                  className="w-full flex items-center gap-3 p-2 rounded-[6px] hover:bg-[#1f1f1f] text-left transition"
+                >
+                  <div className="w-12 h-12 rounded-[6px] bg-gradient-to-br from-[#006450] to-[#1ed760] flex items-center justify-center shrink-0">
+                    <ArrowDownCircle className="w-6 h-6 text-white" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14.5px] font-semibold text-white truncate">Downloads</p>
+                    <p className="text-xs text-[#b3b3b3] truncate">
+                      Offline • {downloadedTracks.length} songs
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ kind: 'collection', collection: 'imported' })}
+                  className="w-full flex items-center gap-3 p-2 rounded-[6px] hover:bg-[#1f1f1f] text-left transition"
+                >
+                  <div className="w-12 h-12 rounded-[6px] bg-gradient-to-br from-[#1e3264] to-[#477d95] flex items-center justify-center shrink-0">
+                    <FolderUp className="w-5 h-5 text-white" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14.5px] font-semibold text-white truncate">Imported MP3s</p>
+                    <p className="text-xs text-[#b3b3b3] truncate">
+                      Local • {importedTracks.length} songs
+                    </p>
+                  </div>
+                </button>
+              </>
+            )}
+
+            {(libChip === 'all' || libChip === 'playlists') &&
+              playlists.map((pl) => (
+                <button
+                  key={pl.id}
+                  type="button"
+                  onClick={() =>
+                    onNavigate({
+                      kind: 'playlist',
+                      playlistId: pl.id,
+                      isLocal: true,
+                      initialPlaylist: pl,
+                    })
+                  }
+                  className="w-full flex items-center gap-3 p-2 rounded-[6px] hover:bg-[#1f1f1f] text-left transition"
+                >
+                  {pl.artwork ? (
+                    <img
+                      src={pl.artwork}
+                      alt={pl.name}
+                      className="w-12 h-12 rounded-[6px] object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-[6px] bg-[#282828] flex items-center justify-center shrink-0">
+                      <ListMusic className="w-5 h-5 text-[#b3b3b3]" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[14.5px] font-medium text-white truncate">{pl.name}</p>
+                    <p className="text-xs text-[#b3b3b3] truncate">
+                      Playlist • {pl.tracks.length} songs
+                    </p>
+                  </div>
+                </button>
+              ))}
+
+            {(libChip === 'all' || libChip === 'artists') &&
+              savedArtists.map((artist) => (
+                <button
+                  key={artist.id}
+                  type="button"
+                  onClick={() =>
+                    onNavigate({ kind: 'artist', artistId: artist.id, initialArtist: artist })
+                  }
+                  className="w-full flex items-center gap-3 p-2 rounded-[6px] hover:bg-[#1f1f1f] text-left transition"
+                >
+                  <img
+                    src={artist.avatar || FALLBACK_ARTWORK}
+                    alt={artist.name}
+                    className="w-12 h-12 rounded-full object-cover shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[14.5px] font-medium text-white truncate">{artist.name}</p>
+                    <p className="text-xs text-[#b3b3b3]">Artist</p>
+                  </div>
+                </button>
+              ))}
           </div>
         </aside>
 
-        {/* Main Scrollable Viewport */}
-        <main className="flex-1 min-w-0 overflow-y-auto bg-[#121212] relative">
+        {/* Center Main Scrollable Panel */}
+        <main className="flex-1 min-w-0 overflow-y-auto bg-[#121212] md:rounded-[8px] relative">
           {offlineMode && (
             <div className="sticky top-0 z-20 bg-[#1ed760] text-black px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-1.5 pt-safe">
               <WifiOff className="w-3.5 h-3.5" />
               <span>Offline Mode — Playing downloaded &amp; imported songs</span>
             </div>
           )}
-          <div className="pb-36 md:pb-24">{children}</div>
+          <div className="pb-36 md:pb-10">{children}</div>
         </main>
+
+        {/* Right Sidebar — Now Playing + About Artist + Credits + Queue (Screenshot 2) */}
+        <aside className="hidden xl:flex xl:flex-col w-[320px] shrink-0 bg-[#121212] rounded-[8px] overflow-y-auto p-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-bold text-white truncate">
+              {currentTrack ? 'Now Playing' : 'Spoty'}
+            </p>
+            {currentTrack && (
+              <button
+                type="button"
+                aria-label="Expand now playing"
+                onClick={onOpenNowPlaying}
+                className="w-8 h-8 rounded-full hover:bg-[#1f1f1f] flex items-center justify-center text-[#b3b3b3] hover:text-white"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Official YouTube Player Embed Container (visible when YouTube Full-Song Mode is active) */}
+          <div
+            className={
+              isYouTubePlayback
+                ? 'w-full aspect-video rounded-[8px] overflow-hidden bg-black shadow-lg border border-white/10'
+                : 'hidden'
+            }
+          >
+            <div ref={mountYouTubeContainer} className="w-full h-full" />
+          </div>
+
+          {currentTrack ? (
+            <>
+              {!isYouTubePlayback && (
+                <div
+                  onClick={onOpenNowPlaying}
+                  className="w-full aspect-square rounded-[8px] overflow-hidden bg-[#1f1f1f] shadow-xl cursor-pointer hover:brightness-105 transition"
+                >
+                  <img
+                    src={currentTrack.artwork || FALLBACK_ARTWORK}
+                    alt={currentTrack.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={onOpenNowPlaying}
+                    className="text-[20px] font-extrabold text-white truncate block hover:underline text-left w-full"
+                  >
+                    {currentTrack.title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentTrack.artistId) {
+                        onNavigate({ kind: 'artist', artistId: currentTrack.artistId });
+                      }
+                    }}
+                    className="text-sm text-[#b3b3b3] hover:text-white hover:underline truncate block"
+                  >
+                    {currentTrack.artist}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Toggle like"
+                  onClick={() => toggleLike(currentTrack)}
+                  className="shrink-0"
+                >
+                  {isLiked(currentTrack.id) ? (
+                    <CheckCircle2 className="w-6 h-6 text-[#1ed760] fill-[#1ed760]/20" />
+                  ) : (
+                    <Heart className="w-5 h-5 text-[#b3b3b3] hover:text-white" />
+                  )}
+                </button>
+              </div>
+
+              {/* About the artist card (Screenshot 2) */}
+              <div className="rounded-[8px] bg-[#1f1f1f] p-4 space-y-3">
+                <p className="text-sm font-bold text-white">About the artist</p>
+                <div className="flex items-center gap-3">
+                  <img
+                    src={currentTrack.artwork || FALLBACK_ARTWORK}
+                    alt={currentTrack.artist}
+                    className="w-12 h-12 rounded-full object-cover shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <p className="text-sm font-bold text-white truncate">{currentTrack.artist}</p>
+                      <BadgeCheck className="w-4 h-4 text-[#1ed760] shrink-0" />
+                    </div>
+                    <p className="text-xs text-[#b3b3b3]">
+                      {isYouTubePlayback
+                        ? 'Full Song • YouTube'
+                        : currentTrack.isPreview
+                          ? '30s Preview'
+                          : 'Full Track'}
+                    </p>
+                  </div>
+                </div>
+                {currentTrack.artistId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigate({ kind: 'artist', artistId: currentTrack.artistId! })
+                    }
+                    className="w-full py-2 rounded-full border border-white/25 hover:border-white text-xs font-bold text-white transition"
+                  >
+                    Open Artist Page
+                  </button>
+                )}
+              </div>
+
+              {/* Credits card (MusicBrainz — Screenshot 1) */}
+              <div className="rounded-[8px] bg-[#1f1f1f] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-white">Credits</p>
+                  <button
+                    type="button"
+                    onClick={onOpenNowPlaying}
+                    className="text-xs font-bold text-[#b3b3b3] hover:text-white"
+                  >
+                    Show all
+                  </button>
+                </div>
+                {(credits?.credits.length ? credits.credits : [{ name: currentTrack.artist, role: 'Main Artist' }]).map(
+                  (c, idx) => (
+                    <div key={`${c.name}-${idx}`} className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-white truncate">{c.name}</p>
+                        <p className="text-xs text-[#b3b3b3]">{c.role}</p>
+                      </div>
+                    </div>
+                  )
+                )}
+                {credits?.label && (
+                  <p className="text-[11px] text-[#b3b3b3] pt-1 border-t border-white/10">
+                    Label: {credits.label}
+                    {credits.releaseDate ? ` • ${credits.releaseDate}` : ''}
+                  </p>
+                )}
+              </div>
+
+              {/* Next in queue card (Screenshot 1) */}
+              {nextTrack && (
+                <div className="rounded-[8px] bg-[#1f1f1f] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-bold text-white">Next in queue</p>
+                    <button
+                      type="button"
+                      onClick={onOpenNowPlaying}
+                      className="text-xs font-bold text-[#b3b3b3] hover:text-white"
+                    >
+                      Open queue
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void playTrack(nextTrack, queue)}
+                    className="w-full flex items-center gap-3 p-1.5 -m-1.5 rounded-[6px] hover:bg-white/10 text-left transition"
+                  >
+                    <img
+                      src={nextTrack.artwork || FALLBACK_ARTWORK}
+                      alt={nextTrack.title}
+                      className="w-10 h-10 rounded-[5px] object-cover shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white truncate">{nextTrack.title}</p>
+                      <p className="text-xs text-[#b3b3b3] truncate">{nextTrack.artist}</p>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-center text-[#b3b3b3] px-4 space-y-2">
+              <img src="/icons/icon-192.png" alt="Spoty" className="w-14 h-14 rounded-full opacity-70" />
+              <p className="text-sm font-semibold text-white">Pick a track to start</p>
+              <p className="text-xs">
+                Add a free YouTube API key in the top bar to unlock full-length playback of any song.
+              </p>
+            </div>
+          )}
+        </aside>
       </div>
 
-      {/* Bottom Dock: Mini-Player + Mobile Spotify Tab Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 md:static pointer-events-none md:pointer-events-auto">
-        <div className="pointer-events-auto mb-1 md:mb-0">{miniPlayer}</div>
+      {/* Desktop Persistent Black Bottom Playback Bar (Screenshot 1 & 2) */}
+      <footer className="hidden md:flex h-[84px] shrink-0 bg-black px-4 items-center justify-between gap-4 border-t border-white/5">
+        {/* Left: Track Info */}
+        <div className="w-[30%] min-w-0 flex items-center gap-3">
+          {currentTrack && (
+            <>
+              <img
+                src={currentTrack.artwork || FALLBACK_ARTWORK}
+                alt={currentTrack.title}
+                onClick={onOpenNowPlaying}
+                className="w-14 h-14 rounded-[6px] object-cover shrink-0 cursor-pointer shadow"
+              />
+              <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={onOpenNowPlaying}
+                  className="text-[14px] font-semibold text-white hover:underline truncate block max-w-full"
+                >
+                  {currentTrack.title}
+                </button>
+                <p className="text-[12px] text-[#b3b3b3] truncate">{currentTrack.artist}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Like song"
+                onClick={() => toggleLike(currentTrack)}
+                className="ml-1 shrink-0"
+              >
+                {isLiked(currentTrack.id) ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#1ed760] fill-[#1ed760]/20" />
+                ) : (
+                  <Heart className="w-4 h-4 text-[#b3b3b3] hover:text-white" />
+                )}
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Center: Controls + Scrubber */}
+        <div className="w-[40%] max-w-[620px] flex flex-col items-center gap-1">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              aria-label="Shuffle"
+              onClick={toggleShuffle}
+              className={`transition ${shuffle ? 'text-[#1ed760]' : 'text-[#b3b3b3] hover:text-white'}`}
+            >
+              <Shuffle className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Previous"
+              onClick={() => void prev()}
+              className="text-[#b3b3b3] hover:text-white transition"
+            >
+              <SkipBack className="w-5 h-5 fill-current" />
+            </button>
+            <button
+              type="button"
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+              onClick={() => void togglePlay()}
+              disabled={!currentTrack}
+              className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 transition disabled:opacity-40"
+            >
+              {isLoading ? (
+                <span className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="w-4 h-4 fill-black" />
+              ) : (
+                <Play className="w-4 h-4 fill-black ml-0.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label="Next"
+              onClick={() => void next()}
+              className="text-[#b3b3b3] hover:text-white transition"
+            >
+              <SkipForward className="w-5 h-5 fill-current" />
+            </button>
+            <button
+              type="button"
+              aria-label="Repeat"
+              onClick={cycleRepeat}
+              className={`transition ${repeat !== 'off' ? 'text-[#1ed760]' : 'text-[#b3b3b3] hover:text-white'}`}
+            >
+              {repeat === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="w-full flex items-center gap-2">
+            <span className="text-[11px] text-[#b3b3b3] tabular-nums w-9 text-right">
+              {formatDuration(currentTime)}
+            </span>
+            <input
+              type="range"
+              aria-label="Seek"
+              min={0}
+              max={duration || 1}
+              step={0.25}
+              value={Math.min(currentTime, duration || 1)}
+              onChange={(e) => seek(Number(e.target.value))}
+              style={
+                {
+                  '--progress': `${progressPct}%`,
+                  '--range-fill': '#ffffff',
+                } as React.CSSProperties
+              }
+              className="spoty-range flex-1"
+            />
+            <span className="text-[11px] text-[#b3b3b3] tabular-nums w-9">
+              {formatDuration(duration)}
+            </span>
+          </div>
+        </div>
+
+        {/* Right: Lyrics, Queue, Volume, Fullscreen */}
+        <div className="w-[30%] flex items-center justify-end gap-3">
+          <button
+            type="button"
+            aria-label="Lyrics & Now Playing"
+            onClick={onOpenNowPlaying}
+            className="text-[#b3b3b3] hover:text-white transition"
+          >
+            <Mic2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Queue"
+            onClick={onOpenNowPlaying}
+            className="text-[#b3b3b3] hover:text-white transition"
+          >
+            <ListMusic className="w-4 h-4" />
+          </button>
+          <div className="flex items-center gap-2">
+            <Volume2 className="w-4 h-4 text-[#b3b3b3]" />
+            <input
+              type="range"
+              aria-label="Volume"
+              min={0}
+              max={1}
+              step={0.02}
+              value={volume}
+              onChange={(e) => setVolume(Number(e.target.value))}
+              style={
+                {
+                  '--progress': `${Math.round(volume * 100)}%`,
+                  '--range-fill': '#ffffff',
+                } as React.CSSProperties
+              }
+              className="spoty-range w-24"
+            />
+          </div>
+          <button
+            type="button"
+            aria-label="Fullscreen Cinema Mode"
+            onClick={onOpenNowPlaying}
+            disabled={!currentTrack}
+            className="text-[#b3b3b3] hover:text-white transition disabled:opacity-30"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+        </div>
+      </footer>
+
+      {/* Mobile Floating Mini-Player + Bottom Tab Bar */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 pointer-events-none">
+        <div className="pointer-events-auto mb-1">{miniPlayer}</div>
 
         <nav
           aria-label="Primary"
-          className="md:hidden pointer-events-auto bg-gradient-to-t from-black via-black/95 to-black/85 backdrop-blur-md border-t border-white/5 pb-safe"
+          className="pointer-events-auto bg-gradient-to-t from-black via-black/95 to-black/85 backdrop-blur-md border-t border-white/5 pb-safe"
         >
           <div className="grid grid-cols-3 h-14">
             {navItems.map(({ id, label, Icon }) => {
@@ -133,6 +767,77 @@ export function AppShell({
           </div>
         </nav>
       </div>
+
+      {/* YouTube Full-Song API Key Settings Modal */}
+      {ytModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-backdrop"
+          onClick={() => setYtModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-[#1f1f1f] rounded-2xl p-6 space-y-4 border border-white/10 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-[#1ed760]" />
+                <h2 className="text-lg font-bold text-white">YouTube Full-Song Mode</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setYtModalOpen(false)}
+                className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+              >
+                <X className="w-5 h-5 text-white" />
+              </button>
+            </div>
+            <p className="text-xs text-[#b3b3b3] leading-relaxed">
+              Paste your free <strong className="text-white">YouTube Data API v3</strong> key
+              (10,000 free units/day from Google Cloud Console) to stream full-length Tunisian &amp;
+              global songs via the official YouTube player with 1:1 synced LRCLIB lyrics. Stored
+              only on your device.
+            </p>
+            <input
+              type="password"
+              value={ytKeyDraft}
+              onChange={(e) => setYtKeyDraft(e.target.value)}
+              placeholder="AIzaSy..."
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#121212] border border-white/15 focus:border-[#1ed760] text-sm text-white focus:outline-none"
+            />
+            <div className="flex gap-2 pt-1">
+              {youtubeApiKey && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setYouTubeApiKey('');
+                    setYtModalOpen(false);
+                  }}
+                  className="px-4 py-2.5 rounded-full border border-red-400/40 text-xs font-bold text-red-300"
+                >
+                  Remove
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setYtModalOpen(false)}
+                className="flex-1 py-2.5 rounded-full border border-white/25 text-xs font-bold text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setYouTubeApiKey(ytKeyDraft);
+                  setYtModalOpen(false);
+                }}
+                className="flex-1 py-2.5 rounded-full bg-[#1ed760] text-xs font-bold text-black"
+              >
+                Save Key
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

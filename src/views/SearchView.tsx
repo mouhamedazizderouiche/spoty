@@ -9,13 +9,24 @@ import { TrackRow } from '../components/TrackRow';
 
 interface SearchViewProps {
   onNavigate: (route: ViewRoute) => void;
+  externalQuery?: string;
+  onExternalQueryChange?: (q: string) => void;
 }
 
-export function SearchView({ onNavigate }: SearchViewProps) {
+export function SearchView({
+  onNavigate,
+  externalQuery,
+  onExternalQueryChange,
+}: SearchViewProps) {
   const { offlineMode, downloads } = useLibrary();
   const { playTrack } = usePlayer();
 
-  const [query, setQuery] = useState('');
+  const [internalQuery, setInternalQuery] = useState('');
+  const query = externalQuery !== undefined ? externalQuery : internalQuery;
+  const setQuery = (val: string) => {
+    setInternalQuery(val);
+    onExternalQueryChange?.(val);
+  };
   const [filter, setFilter] = useState<'all' | 'full' | 'radio' | 'artists' | 'playlists'>('all');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);

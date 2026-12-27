@@ -41,9 +41,11 @@ interface LibraryContextValue {
   recentlyPlayed: Track[];
   savedArtists: Artist[];
   offlineMode: boolean;
+  youtubeApiKey: string;
   totalBytes: number;
   toast: ToastMessage | null;
   showToast: (text: string, type?: ToastMessage['type']) => void;
+  setYouTubeApiKey: (key: string) => void;
   toggleLike: (track: Track) => void;
   isLiked: (id: string) => boolean;
   isDownloaded: (id: string) => boolean;
@@ -73,6 +75,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [recentlyPlayed, setRecentlyPlayed] = useState<Track[]>([]);
   const [savedArtists, setSavedArtists] = useState<Artist[]>([]);
   const [offlineMode, setOfflineModeState] = useState(false);
+  const [youtubeApiKey, setYoutubeApiKeyState] = useState('');
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
@@ -91,13 +94,14 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [dls, pls, likes, recent, artists, offline] = await Promise.all([
+      const [dls, pls, likes, recent, artists, offline, ytKey] = await Promise.all([
         getAllDownloads(),
         getPlaylists(),
         getMeta<Track[]>('likedTracks', []),
         getMeta<Track[]>('recentlyPlayed', []),
         getMeta<Artist[]>('savedArtists', []),
         getMeta<boolean>('offlineMode', false),
+        getMeta<string>('youtubeApiKey', ''),
       ]);
       if (!active) return;
       setDownloads(dls);
@@ -106,6 +110,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       setRecentlyPlayed(recent);
       setSavedArtists(artists);
       setOfflineModeState(offline);
+      setYoutubeApiKeyState(ytKey);
     })();
     return () => {
       active = false;
@@ -325,6 +330,21 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const setYouTubeApiKey = useCallback(
+    (key: string) => {
+      const cleaned = key.trim();
+      setYoutubeApiKeyState(cleaned);
+      void setMeta('youtubeApiKey', cleaned);
+      showToast(
+        cleaned
+          ? 'YouTube Full-Song Mode enabled!'
+          : 'YouTube API key removed',
+        'success'
+      );
+    },
+    [showToast]
+  );
+
   return (
     <LibraryContext.Provider
       value={{
@@ -338,9 +358,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         recentlyPlayed,
         savedArtists,
         offlineMode,
+        youtubeApiKey,
         totalBytes,
         toast,
         showToast,
+        setYouTubeApiKey,
         toggleLike,
         isLiked,
         isDownloaded,

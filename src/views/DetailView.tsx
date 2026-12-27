@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  BadgeCheck,
   Download,
   Play,
   Shuffle,
@@ -221,28 +222,31 @@ export function DetailView({ route, onBack }: DetailViewProps) {
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 mt-2">
+        <div className="flex flex-col sm:flex-row items-center sm:items-end gap-6 mt-3">
           {route.kind !== 'collection' && (
             <img
               src={artwork || FALLBACK_ARTWORK}
               alt={title}
-              className={`w-44 h-44 shadow-2xl object-cover bg-[#1f1f1f] ${
+              className={`w-44 h-44 sm:w-52 sm:h-52 shadow-[0_16px_48px_rgba(0,0,0,0.65)] object-cover bg-[#1f1f1f] ${
                 route.kind === 'artist' ? 'rounded-full' : 'rounded-[8px]'
               }`}
             />
           )}
-          <div className="w-full sm:w-auto text-left space-y-1">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-white/75">
-              {route.kind === 'artist'
-                ? 'Artist'
-                : route.kind === 'genre'
-                  ? 'Genre'
-                  : 'Playlist'}
-            </p>
-            <h1 className="text-[28px] sm:text-[36px] font-extrabold tracking-tight leading-tight">
+          <div className="w-full sm:w-auto text-left space-y-2">
+            {route.kind === 'artist' ? (
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                <BadgeCheck className="w-5 h-5 text-[#1ed760] fill-[#1ed760]/20" />
+                <span>Verified Artist</span>
+              </div>
+            ) : (
+              <p className="text-[11px] font-bold uppercase tracking-widest text-white/75">
+                {route.kind === 'genre' ? 'Genre' : 'Playlist'}
+              </p>
+            )}
+            <h1 className="text-[36px] sm:text-[56px] md:text-[68px] font-black tracking-tight leading-none">
               {title}
             </h1>
-            <p className="text-sm text-[#d6d6d6]">{subtitle}</p>
+            <p className="text-sm font-medium text-white/85 pt-1">{subtitle}</p>
           </div>
         </div>
 
@@ -319,7 +323,10 @@ export function DetailView({ route, onBack }: DetailViewProps) {
           No songs here yet.
         </p>
       ) : (
-        <div className="pt-1">
+        <div className="pt-2">
+          {route.kind === 'artist' && (
+            <h2 className="text-[22px] font-bold tracking-tight px-4 pb-2">Popular</h2>
+          )}
           {tracks.map((track, idx) => (
             <TrackRow
               key={`${track.id}-${idx}`}
