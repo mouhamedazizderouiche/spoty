@@ -110,11 +110,6 @@ export function TrackRow({
                 LIVE
               </span>
             )}
-            {track.isPreview && (
-              <span className="text-[9.5px] font-bold uppercase px-1.5 py-[1px] rounded-[3px] bg-white/10 text-[#b3b3b3] shrink-0">
-                30s
-              </span>
-            )}
             <p className="text-[13px] text-[#b3b3b3] truncate">{track.artist}</p>
           </div>
         </div>

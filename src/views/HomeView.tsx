@@ -148,11 +148,6 @@ export function HomeView({ onNavigate }: HomeViewProps) {
                     LIVE 24/7
                   </span>
                 )}
-                {track.isPreview && (
-                  <span className="absolute top-2 left-2 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/65 backdrop-blur-sm text-white/90">
-                    30s
-                  </span>
-                )}
                 <div className="absolute bottom-2 right-2 w-11 h-11 rounded-full bg-[#1ed760] text-black flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200">
                   <Play className="w-5 h-5 fill-black ml-0.5" />
                 </div>

@@ -27,6 +27,10 @@ export function upgradeItunesArtwork(url?: string): string {
 
 function mapItunesTrack(item: ItunesResult): Track | null {
   if (!item.trackId || !item.previewUrl) return null;
+  const realDuration =
+    typeof item.trackTimeMillis === 'number' && item.trackTimeMillis > 0
+      ? Math.round(item.trackTimeMillis / 1000)
+      : 30;
   return {
     id: `itunes-${item.trackId}`,
     title: item.trackName || 'Untitled Track',
@@ -34,7 +38,7 @@ function mapItunesTrack(item: ItunesResult): Track | null {
     artistId: item.artistId ? `itunes-artist-${item.artistId}` : undefined,
     album: item.collectionName,
     artwork: upgradeItunesArtwork(item.artworkUrl100 || item.artworkUrl60),
-    duration: 30,
+    duration: realDuration,
     genre: item.primaryGenreName || 'Music',
     source: 'itunes',
     isPreview: true,

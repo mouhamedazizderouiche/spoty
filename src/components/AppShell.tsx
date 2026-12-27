@@ -575,7 +575,7 @@ export function AppShell({
       </div>
 
       {/* Desktop Persistent Black Bottom Playback Bar (Screenshot 1 & 2) */}
-      <footer className="hidden md:flex h-[84px] shrink-0 bg-black px-4 items-center justify-between gap-4 border-t border-white/5">
+      <footer className="hidden md:flex h-[88px] shrink-0 bg-black px-4 py-2 items-center justify-between gap-4 border-t border-white/5">
         {/* Left: Track Info */}
         <div className="w-[30%] min-w-0 flex items-center gap-3">
           {currentTrack && (

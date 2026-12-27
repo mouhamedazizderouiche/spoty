@@ -74,11 +74,6 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
           <div className="flex items-center gap-1.5 mt-0.5">
             {isOfflineSource && <WifiOff className="w-3 h-3 text-[#1ed760] shrink-0" />}
             <p className="text-[12px] text-white/75 truncate">{currentTrack.artist}</p>
-            {currentTrack.isPreview && !isOfflineSource && (
-              <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.2 rounded bg-white/15 text-white/90 shrink-0">
-                30s
-              </span>
-            )}
           </div>
         </div>
 

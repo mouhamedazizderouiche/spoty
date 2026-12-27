@@ -68,6 +68,25 @@ export async function searchAllCatalogs(
   };
 }
 
+function normalizeTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ')
+    .trim();
+}
+
+function isExactArtistMatch(trackArtist: string, targetArtist: string): boolean {
+  const a = trackArtist.toLowerCase().trim();
+  const t = targetArtist.toLowerCase().trim();
+  if (!a || !t) return false;
+  if (a === t) return true;
+  // Allow clean feature/collab credits only when target is a standalone artist token
+  const parts = a.split(/\s*(?:,|&|feat\.?|ft\.?|x|\/)\s*/i).map((p) => p.trim());
+  return parts.includes(t);
+}
+
 export async function getAnyArtistWithTracks(
   artistId: string,
   artistNameHint?: string,
@@ -96,44 +115,47 @@ export async function getAnyArtistWithTracks(
   const name = (artistNameHint || base.artist.name || '').trim();
   if (!name || name === 'Artist') return base;
 
-  const [extraDeezer, extraItunesTn, extraItunesFr, extraAudius] = await Promise.allSettled([
-    searchDeezerCatalog(name, 50),
-    searchItunesTracks(name, 200, 'TN', signal),
-    searchItunesTracks(name, 200, 'FR', signal),
-    searchCatalog(name, signal),
-  ]);
-
-  const needle = name.toLowerCase();
-  const seen = new Set<string>();
+  const seenTitles = new Set<string>();
   const merged: Track[] = [];
   const pushUnique = (t: Track) => {
-    const key = `${t.title.toLowerCase().trim()}::${t.source}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const key = normalizeTitle(t.title);
+    if (!key || seenTitles.has(key)) return;
+    seenTitles.add(key);
     merged.push(t);
   };
 
-  for (const t of base.tracks) pushUnique(t);
+  // Always trust tracks directly from the artist's exact ID first
+  for (const t of base.tracks) {
+    if (isExactArtistMatch(t.artist, name) || base.tracks.length <= 5) {
+      pushUnique(t);
+    }
+  }
 
-  if (extraAudius.status === 'fulfilled') {
-    for (const t of extraAudius.value.tracks) {
-      if (t.artist.toLowerCase().includes(needle) || t.title.toLowerCase().includes(needle)) {
-        pushUnique(t);
+  // Only query fallback search catalogs if primary ID returned few tracks (< 20)
+  if (merged.length < 20) {
+    const [extraDeezer, extraItunesTn, extraItunesFr, extraAudius] = await Promise.allSettled([
+      searchDeezerCatalog(name, 50),
+      searchItunesTracks(name, 100, 'TN', signal),
+      searchItunesTracks(name, 100, 'FR', signal),
+      searchCatalog(name, signal),
+    ]);
+
+    if (extraAudius.status === 'fulfilled') {
+      for (const t of extraAudius.value.tracks) {
+        if (isExactArtistMatch(t.artist, name)) pushUnique(t);
       }
     }
-  }
 
-  if (extraDeezer.status === 'fulfilled') {
-    for (const t of extraDeezer.value.tracks) {
-      if (t.artist.toLowerCase().includes(needle)) pushUnique(t);
+    if (extraDeezer.status === 'fulfilled') {
+      for (const t of extraDeezer.value.tracks) {
+        if (isExactArtistMatch(t.artist, name)) pushUnique(t);
+      }
     }
-  }
 
-  for (const res of [extraItunesTn, extraItunesFr]) {
-    if (res.status === 'fulfilled') {
-      for (const t of res.value.tracks) {
-        if (t.artist.toLowerCase().includes(needle)) {
-          pushUnique(t);
+    for (const res of [extraItunesTn, extraItunesFr]) {
+      if (res.status === 'fulfilled') {
+        for (const t of res.value.tracks) {
+          if (isExactArtistMatch(t.artist, name)) pushUnique(t);
         }
       }
     }
