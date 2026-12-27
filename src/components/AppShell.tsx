@@ -33,6 +33,7 @@ import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
 import { fetchTrackCredits } from '../services/musicBrainzApi';
 import { extractColorPalette, type AmbientPalette } from '../utils/colorExtract';
+import { SUPPORTED_REGIONS } from '../services/regionService';
 import { AmbientCanvas } from './AmbientCanvas';
 
 interface AppShellProps {
@@ -63,7 +64,9 @@ export function AppShell({
   const {
     offlineMode,
     youtubeApiKey,
+    userCountry,
     setYouTubeApiKey,
+    setUserCountry,
     playlists,
     downloadedTracks,
     importedTracks,
@@ -212,8 +215,21 @@ export function AppShell({
           </div>
         </div>
 
-        {/* Right Actions: YouTube Full-Song Key + Avatar */}
-        <div className="flex items-center gap-2.5">
+        {/* Right Actions: Country Picker + YouTube Full-Song Key + Avatar */}
+        <div className="flex items-center gap-2">
+          <select
+            aria-label="Select country"
+            value={userCountry}
+            onChange={(e) => setUserCountry(e.target.value)}
+            className="h-8 px-2.5 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] text-xs font-bold text-white border border-white/10 focus:outline-none cursor-pointer"
+          >
+            {SUPPORTED_REGIONS.map((r) => (
+              <option key={r.code} value={r.code} className="bg-[#181818] text-white">
+                {r.flag} {r.code}
+              </option>
+            ))}
+          </select>
+
           <button
             type="button"
             onClick={() => setYtModalOpen(true)}

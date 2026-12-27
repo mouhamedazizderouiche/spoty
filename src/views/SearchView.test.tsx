@@ -68,10 +68,13 @@ function mockContexts(offlineMode: boolean) {
     savedArtists: [],
     offlineMode,
     youtubeApiKey: '',
+    userCountry: 'TN',
     totalBytes: 1,
     toast: null,
     showToast: vi.fn(),
     setYouTubeApiKey: vi.fn(),
+    setUserCountry: vi.fn(),
+    generateSmartPlaylist: vi.fn(),
     toggleLike: vi.fn(),
     isLiked: () => false,
     isDownloaded: (id) => id === 'dl-1',
@@ -122,6 +125,7 @@ describe('SearchView', () => {
       artists: [],
       playlists: [],
       radioStations: [],
+      correctedQuery: null,
     });
 
     render(<SearchView onNavigate={vi.fn()} />);
@@ -130,7 +134,7 @@ describe('SearchView', () => {
     });
 
     await waitFor(() => {
-      expect(spy).toHaveBeenCalledWith('neon', expect.anything());
+      expect(spy).toHaveBeenCalledWith('neon', expect.anything(), 'TN');
       expect(screen.getAllByText('Neon Nights').length).toBeGreaterThanOrEqual(1);
     });
   });

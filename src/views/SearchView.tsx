@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Play, Search as SearchIcon, X } from 'lucide-react';
+import { Play, PlusCircle, Search as SearchIcon, Sparkles, X } from 'lucide-react';
 import type { Artist, Playlist, Track, ViewRoute } from '../types/music';
 import { BROWSE_GENRES, FALLBACK_ARTWORK } from '../services/audiusApi';
 import { searchAllCatalogs } from '../services/musicCatalog';
+import { getSmartSuggestions } from '../services/smartSearch';
+import { getRegionProfile } from '../services/regionService';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { TrackRow } from '../components/TrackRow';
@@ -18,7 +20,7 @@ export function SearchView({
   externalQuery,
   onExternalQueryChange,
 }: SearchViewProps) {
-  const { offlineMode, downloads } = useLibrary();
+  const { offlineMode, downloads, userCountry, generateSmartPlaylist } = useLibrary();
   const { playTrack } = usePlayer();
 
   const [internalQuery, setInternalQuery] = useState('');
@@ -32,7 +34,14 @@ export function SearchView({
   const [artists, setArtists] = useState<Artist[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [radioStations, setRadioStations] = useState<Track[]>([]);
+  const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const region = getRegionProfile(userCountry);
+  const smartSuggestions = useMemo(
+    () => getSmartSuggestions(query, userCountry),
+    [query, userCountry]
+  );
 
   const localResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -54,6 +63,7 @@ export function SearchView({
       setArtists([]);
       setPlaylists([]);
       setRadioStations([]);
+      setCorrectedQuery(null);
       setLoading(false);
       return;
     }
@@ -61,12 +71,13 @@ export function SearchView({
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true);
-      searchAllCatalogs(q, ctrl.signal)
+      searchAllCatalogs(q, ctrl.signal, userCountry)
         .then((res) => {
           setTracks(res.tracks);
           setArtists(res.artists);
           setPlaylists(res.playlists);
           setRadioStations(res.radioStations || []);
+          setCorrectedQuery(res.correctedQuery || null);
           setLoading(false);
         })
         .catch(() => {
@@ -78,7 +89,7 @@ export function SearchView({
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, offlineMode]);
+  }, [query, offlineMode, userCountry]);
 
   const trimmed = query.trim();
   const displayedTracks = useMemo(
@@ -117,8 +128,32 @@ export function SearchView({
           )}
         </div>
 
+        {!offlineMode && smartSuggestions.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <Sparkles className="w-3.5 h-3.5 text-[#1ed760] shrink-0" />
+            {smartSuggestions.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setQuery(name)}
+                className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[12px] font-medium text-white shrink-0 transition active:scale-95"
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {correctedQuery && !offlineMode && (
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#1ed760]/12 border border-[#1ed760]/25 px-3 py-1.5 text-xs">
+            <span className="text-white/90">
+              Smart match for <strong className="text-[#1ed760]">{correctedQuery}</strong> ({region.flag} {region.name})
+            </span>
+          </div>
+        )}
+
         {trimmed && !offlineMode && (
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
             {(
               [
                 { id: 'all', label: 'All Songs' },
@@ -141,6 +176,27 @@ export function SearchView({
                 {tab.label}
               </button>
             ))}
+            {displayedTracks.length > 0 && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const pl = await generateSmartPlaylist(
+                    `${correctedQuery || trimmed} Mix`,
+                    correctedQuery || trimmed
+                  );
+                  onNavigate({
+                    kind: 'playlist',
+                    playlistId: pl.id,
+                    isLocal: true,
+                    initialPlaylist: pl,
+                  });
+                }}
+                className="ml-auto flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-[#1ed760] shrink-0 transition"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Save Mix</span>
+              </button>
+            )}
           </div>
         )}
       </div>

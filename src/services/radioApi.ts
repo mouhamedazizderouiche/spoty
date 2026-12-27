@@ -122,17 +122,19 @@ function mapStation(raw: RadioStationRaw): Track | null {
   };
 }
 
-export async function getTunisianRadioStations(
+export async function getRadioStationsByCountry(
+  countryCode = 'TN',
   limit = 16,
   signal?: AbortSignal
 ): Promise<Track[]> {
+  const code = countryCode.toUpperCase();
   try {
     const res = await fetch(
-      `${RADIO_BASE}/stations/bycountrycodeexact/TN?limit=30&order=votes&reverse=true&hidebroken=true`,
+      `${RADIO_BASE}/stations/bycountrycodeexact/${encodeURIComponent(code)}?limit=30&order=votes&reverse=true&hidebroken=true`,
       { signal }
     );
     if (!res.ok) {
-      return INSTANT_TUNISIAN_STATIONS.slice(0, limit);
+      return code === 'TN' ? INSTANT_TUNISIAN_STATIONS.slice(0, limit) : [];
     }
     const list = (await res.json()) as RadioStationRaw[];
     const seen = new Set<string>();
@@ -148,10 +150,18 @@ export async function getTunisianRadioStations(
       if (stations.length >= limit) break;
     }
 
-    return stations.length > 0 ? stations : INSTANT_TUNISIAN_STATIONS.slice(0, limit);
+    if (stations.length > 0) return stations;
+    return code === 'TN' ? INSTANT_TUNISIAN_STATIONS.slice(0, limit) : [];
   } catch {
-    return INSTANT_TUNISIAN_STATIONS.slice(0, limit);
+    return code === 'TN' ? INSTANT_TUNISIAN_STATIONS.slice(0, limit) : [];
   }
+}
+
+export async function getTunisianRadioStations(
+  limit = 16,
+  signal?: AbortSignal
+): Promise<Track[]> {
+  return getRadioStationsByCountry('TN', limit, signal);
 }
 
 export async function searchRadioStations(

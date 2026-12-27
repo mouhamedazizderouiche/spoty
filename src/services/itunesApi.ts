@@ -1,5 +1,6 @@
 import type { Artist, Track } from '../types/music';
 import { FALLBACK_ARTWORK } from './audiusApi';
+import { getRegionProfile } from './regionService';
 
 const ITUNES_BASE = 'https://itunes.apple.com';
 
@@ -130,13 +131,13 @@ export async function getItunesArtistWithTracks(
   return { artist, tracks };
 }
 
-const TUNISIAN_SEEDS = ['Balti', 'Samara', 'Sanfara', 'Nordo', 'A.L.A', 'Saber Rebai'];
-
-export async function getTunisianHighlights(
+export async function getRegionalHighlights(
+  countryCode = 'TN',
   signal?: AbortSignal
 ): Promise<{ tracks: Track[]; artists: Artist[] }> {
+  const profile = getRegionProfile(countryCode);
   const settled = await Promise.allSettled(
-    TUNISIAN_SEEDS.map((name) => searchItunesTracks(name, 4, 'TN', signal))
+    profile.seedArtists.slice(0, 6).map((name) => searchItunesTracks(name, 4, profile.code, signal))
   );
 
   const trackMap = new Map<string, Track>();
@@ -156,4 +157,10 @@ export async function getTunisianHighlights(
     tracks: Array.from(trackMap.values()).slice(0, 18),
     artists: Array.from(artistMap.values()).slice(0, 10),
   };
+}
+
+export async function getTunisianHighlights(
+  signal?: AbortSignal
+): Promise<{ tracks: Track[]; artists: Artist[] }> {
+  return getRegionalHighlights('TN', signal);
 }

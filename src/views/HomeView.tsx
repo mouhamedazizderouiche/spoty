@@ -6,6 +6,7 @@ import {
   Heart,
   Play,
   RefreshCw,
+  Sparkles,
   WifiOff,
 } from 'lucide-react';
 import type { Artist, Playlist, Track, ViewRoute } from '../types/music';
@@ -15,8 +16,9 @@ import {
   getTrendingTracks,
   getUndergroundTracks,
 } from '../services/audiusApi';
-import { getTunisianHighlights } from '../services/itunesApi';
-import { getTunisianRadioStations, INSTANT_TUNISIAN_STATIONS } from '../services/radioApi';
+import { getRegionalHighlights } from '../services/itunesApi';
+import { getRadioStationsByCountry, INSTANT_TUNISIAN_STATIONS } from '../services/radioApi';
+import { getRegionProfile } from '../services/regionService';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { getTimeGreeting } from '../utils/format';
@@ -35,12 +37,17 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     importedTracks,
     recentlyPlayed,
     offlineMode,
+    userCountry,
+    generateSmartPlaylist,
   } = useLibrary();
 
+  const region = getRegionProfile(userCountry);
   const [pill, setPill] = useState<HomePill>('all');
-  const [tunisianRadio, setTunisianRadio] = useState<Track[]>(INSTANT_TUNISIAN_STATIONS);
-  const [tunisianTracks, setTunisianTracks] = useState<Track[]>([]);
-  const [tunisianArtists, setTunisianArtists] = useState<Artist[]>([]);
+  const [localRadio, setLocalRadio] = useState<Track[]>(
+    userCountry === 'TN' ? INSTANT_TUNISIAN_STATIONS : []
+  );
+  const [localTracks, setLocalTracks] = useState<Track[]>([]);
+  const [localArtists, setLocalArtists] = useState<Artist[]>([]);
   const [trending, setTrending] = useState<Track[]>([]);
   const [underground, setUnderground] = useState<Track[]>([]);
   const [hiphop, setHiphop] = useState<Track[]>([]);
@@ -61,19 +68,19 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     setError(null);
 
     Promise.allSettled([
-      getTunisianRadioStations(14, ctrl.signal),
-      getTunisianHighlights(ctrl.signal),
+      getRadioStationsByCountry(userCountry, 14, ctrl.signal),
+      getRegionalHighlights(userCountry, ctrl.signal),
       getTrendingTracks(undefined, 15, ctrl.signal),
       getUndergroundTracks(12, ctrl.signal),
       getTrendingTracks('Hip-Hop/Rap', 12, ctrl.signal),
       getTrendingTracks('Electronic', 12, ctrl.signal),
       getTrendingPlaylists(10, ctrl.signal),
-    ]).then(([rad, tn, tr, ug, hh, el, pl]) => {
+    ]).then(([rad, reg, tr, ug, hh, el, pl]) => {
       if (ctrl.signal.aborted) return;
-      if (rad.status === 'fulfilled') setTunisianRadio(rad.value);
-      if (tn.status === 'fulfilled') {
-        setTunisianTracks(tn.value.tracks);
-        setTunisianArtists(tn.value.artists);
+      if (rad.status === 'fulfilled') setLocalRadio(rad.value);
+      if (reg.status === 'fulfilled') {
+        setLocalTracks(reg.value.tracks);
+        setLocalArtists(reg.value.artists);
       }
       if (tr.status === 'fulfilled') setTrending(tr.value);
       if (ug.status === 'fulfilled') setUnderground(ug.value);
@@ -81,13 +88,13 @@ export function HomeView({ onNavigate }: HomeViewProps) {
       if (el.status === 'fulfilled') setElectronic(el.value);
       if (pl.status === 'fulfilled') setPlaylists(pl.value);
 
-      const allFailed = [rad, tn, tr, ug, hh, el, pl].every((r) => r.status === 'rejected');
+      const allFailed = [rad, reg, tr, ug, hh, el, pl].every((r) => r.status === 'rejected');
       if (allFailed) setError('Unable to reach music servers. Check your connection.');
       setLoading(false);
     });
 
     return () => ctrl.abort();
-  }, [offlineMode, reloadTick]);
+  }, [offlineMode, reloadTick, userCountry]);
 
   const quickPicks = [
     {
@@ -177,7 +184,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
         {(
           [
             { id: 'all', label: 'All' },
-            { id: 'tunisian', label: 'Tunisian & Arabic' },
+            { id: 'tunisian', label: `${region.flag} ${region.name}` },
             { id: 'radio', label: 'Live Radio 24/7' },
             { id: 'full', label: 'Full Tracks' },
             { id: 'offline', label: 'Offline' },
@@ -286,19 +293,60 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             pill === 'all' &&
             renderTrackShelf('Jump Back In', recentlyPlayed.slice(0, 10))}
 
+          {/* Smart Country Playlist Mixes */}
+          {(pill === 'all' || pill === 'tunisian') && region.playlistMoods.length > 0 && (
+            <section className="space-y-2.5 px-4">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#1ed760]" />
+                <h2 className="text-[18px] font-bold tracking-tight">
+                  Smart Mixes for {region.flag} {region.name}
+                </h2>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {region.playlistMoods.map((mood) => (
+                  <button
+                    key={mood.label}
+                    type="button"
+                    onClick={async () => {
+                      const pl = await generateSmartPlaylist(mood.label, mood.query);
+                      onNavigate({
+                        kind: 'playlist',
+                        playlistId: pl.id,
+                        isLocal: true,
+                        initialPlaylist: pl,
+                      });
+                    }}
+                    className="px-4 py-3 rounded-[10px] glass-card hover:bg-white/10 text-left shrink-0 min-w-[190px] active:scale-[0.98] transition"
+                  >
+                    <p className="text-[13.5px] font-bold text-white">{mood.label}</p>
+                    <p className="text-[11px] text-[#1ed760] font-semibold mt-0.5">
+                      Tap to generate playlist
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {(pill === 'all' || pill === 'radio' || pill === 'tunisian') &&
-            tunisianRadio.length > 0 &&
-            renderTrackShelf('Tunisian Live Radio (24/7 Free)', tunisianRadio, 'Full Continuous')}
+            localRadio.length > 0 &&
+            renderTrackShelf(
+              `${region.flag} ${region.name} Live Radio (24/7 Free)`,
+              localRadio,
+              'Full Continuous'
+            )}
 
-          {(pill === 'all' || pill === 'tunisian') && tunisianTracks.length > 0 && (
+          {(pill === 'all' || pill === 'tunisian') && localTracks.length > 0 && (
             <>
-              {renderTrackShelf('Tunisian & Maghreb Hits', tunisianTracks, 'TN Catalog')}
+              {renderTrackShelf(region.headline, localTracks, `${region.code} Catalog`)}
 
-              {tunisianArtists.length > 0 && (
+              {localArtists.length > 0 && (
                 <section className="space-y-3">
-                  <h2 className="text-[20px] font-bold tracking-tight px-4">Popular Artists</h2>
+                  <h2 className="text-[20px] font-bold tracking-tight px-4">
+                    Popular in {region.name}
+                  </h2>
                   <div className="flex gap-4 overflow-x-auto no-scrollbar px-4 pb-1">
-                    {tunisianArtists.map((artist) => (
+                    {localArtists.map((artist) => (
                       <button
                         key={artist.id}
                         type="button"

@@ -2,11 +2,13 @@ import { useRef, useState } from 'react';
 import {
   ArrowDownCircle,
   FolderUp,
+  Globe,
   HardDrive,
   Heart,
   KeyRound,
   ListMusic,
   Plus,
+  Sparkles,
   Trash2,
   WifiOff,
 } from 'lucide-react';
@@ -14,6 +16,7 @@ import type { ViewRoute } from '../types/music';
 import { useLibrary } from '../context/LibraryContext';
 import { formatBytes } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
+import { getRegionProfile, SUPPORTED_REGIONS } from '../services/regionService';
 
 interface LibraryViewProps {
   onNavigate: (route: ViewRoute) => void;
@@ -30,21 +33,45 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
     savedArtists,
     offlineMode,
     youtubeApiKey,
+    userCountry,
     totalBytes,
     setOfflineMode,
     setYouTubeApiKey,
+    setUserCountry,
     createPlaylist,
+    generateSmartPlaylist,
     clearDownloads,
     importFiles,
   } = useLibrary();
 
+  const region = getRegionProfile(userCountry);
   const [chip, setChip] = useState<FilterChip>('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [playlistName, setPlaylistName] = useState('');
+  const [smartSeed, setSmartSeed] = useState('');
+  const [creatingSmart, setCreatingSmart] = useState(false);
   const [ytDraft, setYtDraft] = useState(youtubeApiKey);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleCreate = async () => {
+    if (smartSeed.trim()) {
+      setCreatingSmart(true);
+      try {
+        const pl = await generateSmartPlaylist(playlistName || `${smartSeed} Mix`, smartSeed);
+        setPlaylistName('');
+        setSmartSeed('');
+        setCreateOpen(false);
+        onNavigate({
+          kind: 'playlist',
+          playlistId: pl.id,
+          isLocal: true,
+          initialPlaylist: pl,
+        });
+      } finally {
+        setCreatingSmart(false);
+      }
+      return;
+    }
     await createPlaylist(playlistName);
     setPlaylistName('');
     setCreateOpen(false);
@@ -158,6 +185,26 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
               <span>Clear</span>
             </button>
           )}
+        </div>
+
+        {/* Detected Country / Region Selector */}
+        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-white">
+            <Globe className="w-4 h-4 text-[#1ed760]" />
+            <span>Your Country ({region.flag} {region.name})</span>
+          </div>
+          <select
+            aria-label="Region country"
+            value={userCountry}
+            onChange={(e) => setUserCountry(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg bg-[#121212] border border-white/15 text-xs font-bold text-white focus:border-[#1ed760] focus:outline-none"
+          >
+            {SUPPORTED_REGIONS.map((r) => (
+              <option key={r.code} value={r.code} className="bg-[#181818] text-white">
+                {r.flag} {r.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* YouTube Full-Song Mode API Key (Mobile & Desktop) */}
@@ -302,17 +349,17 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
           ))}
       </div>
 
-      {/* Create Playlist Modal */}
+      {/* Create / Smart Playlist Modal */}
       {createOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 spoty-sheet"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 spoty-sheet"
           onClick={() => setCreateOpen(false)}
         >
           <div
             className="w-full max-w-sm bg-[#1f1f1f] rounded-2xl p-6 space-y-4 border border-white/10"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-lg font-bold text-white text-center">Give your playlist a name</h2>
+            <h2 className="text-lg font-bold text-white text-center">Create Playlist</h2>
             <input
               type="text"
               autoFocus
@@ -324,6 +371,36 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
               placeholder="My Playlist"
               className="w-full bg-transparent border-b border-white/30 focus:border-[#1ed760] py-2 text-center text-xl font-bold text-white focus:outline-none"
             />
+
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-[#1ed760]">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Optional: Auto-fill songs by rapper or vibe</span>
+              </label>
+              <input
+                type="text"
+                value={smartSeed}
+                onChange={(e) => setSmartSeed(e.target.value)}
+                placeholder={`e.g. ${region.seedArtists.slice(0, 2).join(', ')} (typos ok!)`}
+                className="w-full px-3 py-2 rounded-lg bg-[#121212] border border-white/15 focus:border-[#1ed760] text-xs text-white focus:outline-none"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {region.playlistMoods.map((m) => (
+                  <button
+                    key={m.label}
+                    type="button"
+                    onClick={() => {
+                      setPlaylistName(m.label);
+                      setSmartSeed(m.query);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white"
+                  >
+                    {region.flag} {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
@@ -334,10 +411,11 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
               </button>
               <button
                 type="button"
+                disabled={creatingSmart}
                 onClick={() => void handleCreate()}
-                className="flex-1 py-2.5 rounded-full bg-[#1ed760] text-sm font-bold text-black"
+                className="flex-1 py-2.5 rounded-full bg-[#1ed760] text-sm font-bold text-black disabled:opacity-50"
               >
-                Create
+                {creatingSmart ? 'Building...' : smartSeed.trim() ? 'Smart Create' : 'Create'}
               </button>
             </div>
           </div>

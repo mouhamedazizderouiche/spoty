@@ -4,25 +4,33 @@ import { getItunesArtistWithTracks, searchItunesTracks } from './itunesApi';
 import { getDeezerArtistWithTracks, searchDeezerCatalog } from './deezerApi';
 import { searchArchiveMusic } from './archiveApi';
 import { searchRadioStations } from './radioApi';
+import { rankTracksByRelevance, resolveSmartQuery } from './smartSearch';
 
 export async function searchAllCatalogs(
   query: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  countryCode = 'TN'
 ): Promise<{
   tracks: Track[];
   artists: Artist[];
   playlists: Playlist[];
   radioStations: Track[];
+  correctedQuery: string | null;
 }> {
   const q = query.trim();
-  if (!q) return { tracks: [], artists: [], playlists: [], radioStations: [] };
+  if (!q) {
+    return { tracks: [], artists: [], playlists: [], radioStations: [], correctedQuery: null };
+  }
+
+  const smart = resolveSmartQuery(q, countryCode);
+  const primaryQuery = smart.didCorrect && smart.corrected ? smart.corrected : q;
 
   const [audiusRes, deezerRes, itunesRes, archiveRes, radioRes] = await Promise.allSettled([
-    searchCatalog(q, signal),
-    searchDeezerCatalog(q, 50),
-    searchItunesTracks(q, 100, 'TN', signal),
-    searchArchiveMusic(q, 15, signal),
-    searchRadioStations(q, 15, signal),
+    searchCatalog(primaryQuery, signal),
+    searchDeezerCatalog(primaryQuery, 50),
+    searchItunesTracks(primaryQuery, 100, countryCode, signal),
+    searchArchiveMusic(primaryQuery, 15, signal),
+    searchRadioStations(primaryQuery, 15, signal),
   ]);
 
   const audiusTracks = audiusRes.status === 'fulfilled' ? audiusRes.value.tracks : [];
@@ -40,16 +48,17 @@ export async function searchAllCatalogs(
   const seenKeys = new Set<string>();
   const mergedTracks: Track[] = [];
   const addUnique = (t: Track) => {
-    const key = `${t.artist.toLowerCase().trim()}::${t.title.toLowerCase().trim()}`;
+    const key = `${t.artist.toLowerCase().trim()}::${normalizeTitle(t.title)}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
     mergedTracks.push(t);
   };
 
-  // Full-length tracks first (Audius & Internet Archive), then Deezer MENA & iTunes
   for (const t of [...audiusTracks, ...archiveTracks]) addUnique(t);
   for (const t of deezerTracks) addUnique(t);
   for (const t of itunesTracks) addUnique(t);
+
+  const rankedTracks = rankTracksByRelevance(mergedTracks, q, smart.corrected);
 
   const seenArtists = new Set<string>();
   const mergedArtists: Artist[] = [];
@@ -61,10 +70,11 @@ export async function searchAllCatalogs(
   }
 
   return {
-    tracks: mergedTracks,
+    tracks: rankedTracks,
     artists: mergedArtists,
     playlists,
     radioStations,
+    correctedQuery: smart.didCorrect ? smart.corrected : null,
   };
 }
 

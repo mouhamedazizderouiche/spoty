@@ -23,6 +23,8 @@ import {
   exportTrackToFiles,
   importLocalAudioFiles,
 } from '../services/downloadManager';
+import { detectUserCountry, getRegionProfile, inferCountryFromTimezone } from '../services/regionService';
+import { searchAllCatalogs } from '../services/musicCatalog';
 
 export interface ToastMessage {
   id: number;
@@ -42,10 +44,13 @@ interface LibraryContextValue {
   savedArtists: Artist[];
   offlineMode: boolean;
   youtubeApiKey: string;
+  userCountry: string;
   totalBytes: number;
   toast: ToastMessage | null;
   showToast: (text: string, type?: ToastMessage['type']) => void;
   setYouTubeApiKey: (key: string) => void;
+  setUserCountry: (code: string) => void;
+  generateSmartPlaylist: (name: string, seedQuery: string) => Promise<Playlist>;
   toggleLike: (track: Track) => void;
   isLiked: (id: string) => boolean;
   isDownloaded: (id: string) => boolean;
@@ -76,6 +81,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [savedArtists, setSavedArtists] = useState<Artist[]>([]);
   const [offlineMode, setOfflineModeState] = useState(false);
   const [youtubeApiKey, setYoutubeApiKeyState] = useState('');
+  const [userCountry, setUserCountryState] = useState<string>(() => inferCountryFromTimezone());
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
@@ -94,7 +100,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [dls, pls, likes, recent, artists, offline, ytKey] = await Promise.all([
+      const [dls, pls, likes, recent, artists, offline, ytKey, savedCountry] = await Promise.all([
         getAllDownloads(),
         getPlaylists(),
         getMeta<Track[]>('likedTracks', []),
@@ -102,6 +108,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         getMeta<Artist[]>('savedArtists', []),
         getMeta<boolean>('offlineMode', false),
         getMeta<string>('youtubeApiKey', ''),
+        getMeta<string>('userCountry', ''),
       ]);
       if (!active) return;
       setDownloads(dls);
@@ -111,6 +118,15 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       setSavedArtists(artists);
       setOfflineModeState(offline);
       setYoutubeApiKeyState(ytKey);
+
+      if (savedCountry) {
+        setUserCountryState(savedCountry);
+      } else {
+        const detected = await detectUserCountry();
+        if (!active) return;
+        setUserCountryState(detected);
+        void setMeta('userCountry', detected);
+      }
     })();
     return () => {
       active = false;
@@ -229,6 +245,65 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [refreshDownloads, showToast]
+  );
+
+  const setUserCountry = useCallback(
+    (code: string) => {
+      const upper = code.toUpperCase();
+      setUserCountryState(upper);
+      void setMeta('userCountry', upper);
+      const profile = getRegionProfile(upper);
+      showToast(`Region switched to ${profile.flag} ${profile.name}`, 'info');
+    },
+    [showToast]
+  );
+
+  const generateSmartPlaylist = useCallback(
+    async (name: string, seedQuery: string): Promise<Playlist> => {
+      const cleanSeed = seedQuery.trim();
+      const parts = cleanSeed
+        .split(/[,&]+/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const queries = parts.length > 0 ? parts.slice(0, 4) : [cleanSeed];
+
+      showToast(`Building smart playlist "${name}"...`, 'info');
+      const settled = await Promise.allSettled(
+        queries.map((q) => searchAllCatalogs(q, undefined, userCountry))
+      );
+
+      const seen = new Set<string>();
+      const collected: Track[] = [];
+      for (const r of settled) {
+        if (r.status !== 'fulfilled') continue;
+        for (const t of r.value.tracks.slice(0, 12)) {
+          const key = `${t.artist.toLowerCase()}::${t.title.toLowerCase()}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          collected.push(t);
+          if (collected.length >= 25) break;
+        }
+        if (collected.length >= 25) break;
+      }
+
+      const trimmedName = name.trim() || `${cleanSeed || 'Smart'} Mix`;
+      const pl: Playlist = {
+        id: `local-pl-${Date.now()}`,
+        name: trimmedName,
+        description: `Smart mix created for ${getRegionProfile(userCountry).name}`,
+        creator: 'Spoty Smart Mix',
+        artwork: collected[0]?.artwork || '',
+        tracks: collected,
+        isLocal: true,
+        createdAt: Date.now(),
+      };
+
+      await savePlaylist(pl);
+      setPlaylists((prev) => [pl, ...prev]);
+      showToast(`Created "${trimmedName}" with ${collected.length} songs!`, 'success');
+      return pl;
+    },
+    [showToast, userCountry]
   );
 
   const createPlaylist = useCallback(
@@ -359,10 +434,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         savedArtists,
         offlineMode,
         youtubeApiKey,
+        userCountry,
         totalBytes,
         toast,
         showToast,
         setYouTubeApiKey,
+        setUserCountry,
+        generateSmartPlaylist,
         toggleLike,
         isLiked,
         isDownloaded,
