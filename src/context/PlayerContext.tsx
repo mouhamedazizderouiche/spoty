@@ -57,6 +57,7 @@ interface PlayerProviderProps {
   offlineMode?: boolean;
   youtubeApiKey?: string;
   onTrackPlayed?: (track: Track) => void;
+  onPlayerError?: (msg: string) => void;
 }
 
 export function PlayerProvider({
@@ -64,6 +65,7 @@ export function PlayerProvider({
   offlineMode = false,
   youtubeApiKey = '',
   onTrackPlayed,
+  onPlayerError,
 }: PlayerProviderProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   if (!audioRef.current && typeof Audio !== 'undefined') {
@@ -224,8 +226,11 @@ export function PlayerProvider({
       setError(null);
       setIsLoading(true);
 
+      const requiresYouTube =
+        track.source === 'deezer' || track.source === 'itunes' || Boolean(track.isPreview);
+
       let downloaded;
-      if (!track.isLive && track.source !== 'radio') {
+      if (!track.isLive && track.source !== 'radio' && !requiresYouTube) {
         try {
           downloaded = await getDownload(track.id);
         } catch {
@@ -235,15 +240,23 @@ export function PlayerProvider({
 
       if (seq !== loadSeqRef.current) return;
 
-      // Never play 30-second previews: Deezer/iTunes tracks play exclusively via YouTube Full-Song Mode
-      if (!downloaded?.audioBlob && !offlineModeRef.current && track.isPreview) {
+      // Never play 30-second previews: Deezer/iTunes tracks ALWAYS play exclusively via YouTube Full-Song Mode
+      if (requiresYouTube) {
+        if (offlineModeRef.current) {
+          stopYouTube();
+          setIsLoading(false);
+          setIsPlaying(false);
+          setError('Turn off Offline Mode to stream full songs via YouTube.');
+          return;
+        }
         if (!youtubeApiKeyRef.current) {
           stopYouTube();
           setIsLoading(false);
           setIsPlaying(false);
-          setError(
-            'Add your free YouTube API key in the top bar to play full-length tracks (30s previews are disabled).'
-          );
+          const msg =
+            'Add your free YouTube API key in the top bar to play full-length tracks (30s previews are disabled).';
+          setError(msg);
+          onPlayerError?.(msg);
           return;
         }
         const vid =
@@ -254,7 +267,9 @@ export function PlayerProvider({
           stopYouTube();
           setIsLoading(false);
           setIsPlaying(false);
-          setError('No full-length YouTube stream was found for this song.');
+          const msg = 'No full-length YouTube stream was found for this song (check your YouTube API key/quota).';
+          setError(msg);
+          onPlayerError?.(msg);
           return;
         }
         audio.pause();

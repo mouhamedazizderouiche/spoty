@@ -50,6 +50,12 @@ export function TrackRow({
   const isActive = currentTrack?.id === track.id;
   const liked = isLiked(track.id);
   const downloaded = isDownloaded(track.id);
+  const canDownloadOffline =
+    !track.isLive &&
+    track.source !== 'radio' &&
+    track.source !== 'deezer' &&
+    track.source !== 'itunes' &&
+    !track.isPreview;
   const progress = downloadProgress[track.id];
 
   return (
@@ -122,7 +128,7 @@ export function TrackRow({
             <span className="text-[11px] font-semibold text-[#1ed760] w-9 text-center tabular-nums">
               {progress}%
             </span>
-          ) : !downloaded && !track.isLive ? (
+          ) : !downloaded && canDownloadOffline ? (
             <button
               type="button"
               aria-label={`Download ${track.title}`}

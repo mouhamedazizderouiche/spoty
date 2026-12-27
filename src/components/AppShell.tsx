@@ -459,12 +459,12 @@ export function AppShell({
             )}
           </div>
 
-          {/* Official YouTube Player Embed Container (visible when YouTube Full-Song Mode is active) */}
+          {/* Official YouTube Player Embed Container (always mounted in layout so YT.Player initializes immediately) */}
           <div
             className={
               isYouTubePlayback
                 ? 'w-full aspect-video rounded-[8px] overflow-hidden bg-black shadow-lg border border-white/10'
-                : 'hidden'
+                : 'w-full h-0 overflow-hidden opacity-0 pointer-events-none'
             }
           >
             <div ref={mountYouTubeContainer} className="w-full h-full" />

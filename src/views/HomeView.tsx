@@ -6,7 +6,6 @@ import {
   Heart,
   Play,
   RefreshCw,
-  Sparkles,
   WifiOff,
 } from 'lucide-react';
 import type { Artist, Playlist, Track, ViewRoute } from '../types/music';
@@ -39,7 +38,6 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     offlineMode,
     youtubeApiKey,
     userCountry,
-    generateSmartPlaylist,
   } = useLibrary();
 
   const region = getRegionProfile(userCountry);
@@ -293,42 +291,15 @@ export function HomeView({ onNavigate }: HomeViewProps) {
         <div className="space-y-7">
           {recentlyPlayed.length > 0 &&
             pill === 'all' &&
-            renderTrackShelf('Jump Back In', recentlyPlayed.slice(0, 10))}
-
-          {/* Smart Country Playlist Mixes */}
-          {(pill === 'all' || pill === 'tunisian') && region.playlistMoods.length > 0 && (
-            <section className="space-y-2.5 px-4">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#1ed760]" />
-                <h2 className="text-[18px] font-bold tracking-tight">
-                  Smart Mixes for {region.flag} {region.name}
-                </h2>
-              </div>
-              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                {region.playlistMoods.map((mood) => (
-                  <button
-                    key={mood.label}
-                    type="button"
-                    onClick={async () => {
-                      const pl = await generateSmartPlaylist(mood.label, mood.query);
-                      onNavigate({
-                        kind: 'playlist',
-                        playlistId: pl.id,
-                        isLocal: true,
-                        initialPlaylist: pl,
-                      });
-                    }}
-                    className="px-4 py-3 rounded-[10px] glass-card hover:bg-white/10 text-left shrink-0 min-w-[190px] active:scale-[0.98] transition"
-                  >
-                    <p className="text-[13.5px] font-bold text-white">{mood.label}</p>
-                    <p className="text-[11px] text-[#1ed760] font-semibold mt-0.5">
-                      Tap to generate playlist
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+            renderTrackShelf(
+              'Jump Back In',
+              (youtubeApiKey
+                ? recentlyPlayed
+                : recentlyPlayed.filter(
+                    (t) => !t.isPreview && t.source !== 'deezer' && t.source !== 'itunes'
+                  )
+              ).slice(0, 10)
+            )}
 
           {(pill === 'all' || pill === 'radio' || pill === 'tunisian') &&
             localRadio.length > 0 &&
