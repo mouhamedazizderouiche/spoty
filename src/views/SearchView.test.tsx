@@ -116,6 +116,7 @@ describe('SearchView', () => {
       ],
       artists: [],
       playlists: [],
+      radioStations: [],
     });
 
     render(<SearchView onNavigate={vi.fn()} />);

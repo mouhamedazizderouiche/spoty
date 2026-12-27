@@ -105,6 +105,11 @@ export function TrackRow({
                 aria-label="Downloaded"
               />
             )}
+            {track.isLive && (
+              <span className="text-[9.5px] font-bold uppercase px-1.5 py-[1px] rounded-[3px] bg-red-500/20 text-red-300 shrink-0">
+                LIVE
+              </span>
+            )}
             {track.isPreview && (
               <span className="text-[9.5px] font-bold uppercase px-1.5 py-[1px] rounded-[3px] bg-white/10 text-[#b3b3b3] shrink-0">
                 30s
@@ -122,7 +127,7 @@ export function TrackRow({
             <span className="text-[11px] font-semibold text-[#1ed760] w-9 text-center tabular-nums">
               {progress}%
             </span>
-          ) : !downloaded ? (
+          ) : !downloaded && !track.isLive ? (
             <button
               type="button"
               aria-label={`Download ${track.title}`}

@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import type { RepeatMode, SleepTimerOption, Track } from '../types/music';
 import { getStreamUrl } from '../services/audiusApi';
+import { resolveArchiveStreamUrl } from '../services/archiveApi';
 import { getDownload } from '../services/offlineDb';
 import { syncMediaSession, updateMediaPositionState } from '../services/mediaSession';
 
@@ -133,7 +134,24 @@ export function PlayerProvider({
           );
           return;
         }
-        audio.src = track.streamUrl || getStreamUrl(track.id);
+        let resolvedUrl = track.streamUrl;
+        let resolvedDuration = track.duration || 0;
+        if (!resolvedUrl && track.source === 'archive' && track.archiveId) {
+          try {
+            const meta = await resolveArchiveStreamUrl(track.archiveId);
+            if (seq !== loadSeqRef.current) return;
+            resolvedUrl = meta.url;
+            if (meta.duration > 0) resolvedDuration = meta.duration;
+          } catch {
+            if (seq !== loadSeqRef.current) return;
+            setIsLoading(false);
+            setIsPlaying(false);
+            setError('Could not load audio stream from Internet Archive.');
+            return;
+          }
+        }
+        audio.src = resolvedUrl || getStreamUrl(track.id);
+        setDuration(resolvedDuration);
         setIsOfflineSource(false);
       }
 
@@ -141,7 +159,9 @@ export function PlayerProvider({
       audio.volume = volume;
       setCurrentTrack(track);
       setCurrentTime(0);
-      setDuration(track.duration || 0);
+      if (downloaded?.audioBlob) {
+        setDuration(track.duration || 0);
+      }
 
       try {
         await audio.play();

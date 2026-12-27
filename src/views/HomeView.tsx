@@ -16,6 +16,7 @@ import {
   getUndergroundTracks,
 } from '../services/audiusApi';
 import { getTunisianHighlights } from '../services/itunesApi';
+import { getTunisianRadioStations } from '../services/radioApi';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { getTimeGreeting } from '../utils/format';
@@ -24,7 +25,7 @@ interface HomeViewProps {
   onNavigate: (route: ViewRoute) => void;
 }
 
-type HomePill = 'all' | 'tunisian' | 'full' | 'offline';
+type HomePill = 'all' | 'tunisian' | 'radio' | 'full' | 'offline';
 
 export function HomeView({ onNavigate }: HomeViewProps) {
   const { playTrack } = usePlayer();
@@ -37,6 +38,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
   } = useLibrary();
 
   const [pill, setPill] = useState<HomePill>('all');
+  const [tunisianRadio, setTunisianRadio] = useState<Track[]>([]);
   const [tunisianTracks, setTunisianTracks] = useState<Track[]>([]);
   const [tunisianArtists, setTunisianArtists] = useState<Artist[]>([]);
   const [trending, setTrending] = useState<Track[]>([]);
@@ -59,14 +61,16 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     setError(null);
 
     Promise.allSettled([
+      getTunisianRadioStations(14, ctrl.signal),
       getTunisianHighlights(ctrl.signal),
       getTrendingTracks(undefined, 15, ctrl.signal),
       getUndergroundTracks(12, ctrl.signal),
       getTrendingTracks('Hip-Hop/Rap', 12, ctrl.signal),
       getTrendingTracks('Electronic', 12, ctrl.signal),
       getTrendingPlaylists(10, ctrl.signal),
-    ]).then(([tn, tr, ug, hh, el, pl]) => {
+    ]).then(([rad, tn, tr, ug, hh, el, pl]) => {
       if (ctrl.signal.aborted) return;
+      if (rad.status === 'fulfilled') setTunisianRadio(rad.value);
       if (tn.status === 'fulfilled') {
         setTunisianTracks(tn.value.tracks);
         setTunisianArtists(tn.value.artists);
@@ -77,7 +81,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
       if (el.status === 'fulfilled') setElectronic(el.value);
       if (pl.status === 'fulfilled') setPlaylists(pl.value);
 
-      const allFailed = [tn, tr, ug, hh, el, pl].every((r) => r.status === 'rejected');
+      const allFailed = [rad, tn, tr, ug, hh, el, pl].every((r) => r.status === 'rejected');
       if (allFailed) setError('Unable to reach music servers. Check your connection.');
       setLoading(false);
     });
@@ -139,6 +143,11 @@ export function HomeView({ onNavigate }: HomeViewProps) {
                   loading="lazy"
                   className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                 />
+                {track.isLive && (
+                  <span className="absolute top-2 left-2 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-red-600 text-white shadow">
+                    LIVE 24/7
+                  </span>
+                )}
                 {track.isPreview && (
                   <span className="absolute top-2 left-2 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/65 backdrop-blur-sm text-white/90">
                     30s
@@ -174,6 +183,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           [
             { id: 'all', label: 'All' },
             { id: 'tunisian', label: 'Tunisian & Arabic' },
+            { id: 'radio', label: 'Live Radio 24/7' },
             { id: 'full', label: 'Full Tracks' },
             { id: 'offline', label: 'Offline' },
           ] as const
@@ -280,6 +290,10 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           {recentlyPlayed.length > 0 &&
             pill === 'all' &&
             renderTrackShelf('Jump Back In', recentlyPlayed.slice(0, 10))}
+
+          {(pill === 'all' || pill === 'radio' || pill === 'tunisian') &&
+            tunisianRadio.length > 0 &&
+            renderTrackShelf('Tunisian Live Radio (24/7 Free)', tunisianRadio, 'Full Continuous')}
 
           {(pill === 'all' || pill === 'tunisian') && tunisianTracks.length > 0 && (
             <>

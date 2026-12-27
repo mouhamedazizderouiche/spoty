@@ -8,8 +8,10 @@ export interface Track {
   duration: number;
   genre?: string;
   playCount?: number;
-  source: 'audius' | 'itunes' | 'local';
+  source: 'audius' | 'itunes' | 'archive' | 'radio' | 'local';
   isPreview?: boolean;
+  isLive?: boolean;
+  archiveId?: string;
   streamUrl?: string;
 }
 

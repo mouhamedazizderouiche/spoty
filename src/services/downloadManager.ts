@@ -1,5 +1,6 @@
 import type { Track } from '../types/music';
 import { FALLBACK_ARTWORK, getStreamUrl } from './audiusApi';
+import { resolveArchiveStreamUrl } from './archiveApi';
 import {
   getDownload,
   saveDownload,
@@ -16,7 +17,16 @@ export async function downloadTrack(
   track: Track,
   onProgress?: (pct: number) => void
 ): Promise<DownloadRecord> {
-  const streamUrl = track.streamUrl || getStreamUrl(track.id);
+  if (track.isLive || track.source === 'radio') {
+    throw new Error('Live radio streams cannot be downloaded offline.');
+  }
+
+  let streamUrl = track.streamUrl;
+  if (!streamUrl && track.source === 'archive' && track.archiveId) {
+    const resolved = await resolveArchiveStreamUrl(track.archiveId);
+    streamUrl = resolved.url;
+  }
+  streamUrl = streamUrl || getStreamUrl(track.id);
   onProgress?.(2);
 
   let res: Response;

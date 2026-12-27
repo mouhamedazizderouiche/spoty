@@ -16,10 +16,11 @@ export function SearchView({ onNavigate }: SearchViewProps) {
   const { playTrack } = usePlayer();
 
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | 'full' | 'artists' | 'playlists'>('all');
+  const [filter, setFilter] = useState<'all' | 'full' | 'radio' | 'artists' | 'playlists'>('all');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [radioStations, setRadioStations] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
 
   const localResults = useMemo(() => {
@@ -41,6 +42,7 @@ export function SearchView({ onNavigate }: SearchViewProps) {
       setTracks([]);
       setArtists([]);
       setPlaylists([]);
+      setRadioStations([]);
       setLoading(false);
       return;
     }
@@ -53,6 +55,7 @@ export function SearchView({ onNavigate }: SearchViewProps) {
           setTracks(res.tracks);
           setArtists(res.artists);
           setPlaylists(res.playlists);
+          setRadioStations(res.radioStations || []);
           setLoading(false);
         })
         .catch(() => {
@@ -109,6 +112,7 @@ export function SearchView({ onNavigate }: SearchViewProps) {
               [
                 { id: 'all', label: 'All Songs' },
                 { id: 'full', label: 'Full Tracks' },
+                { id: 'radio', label: 'Live Radio' },
                 { id: 'artists', label: 'Artists' },
                 { id: 'playlists', label: 'Playlists' },
               ] as const
@@ -228,6 +232,19 @@ export function SearchView({ onNavigate }: SearchViewProps) {
               )}
             </>
           )}
+
+          {filter === 'radio' &&
+            (radioStations.length === 0 ? (
+              <p className="text-sm text-[#b3b3b3] text-center py-12">
+                No live HTTPS radio stations found for "{trimmed}".
+              </p>
+            ) : (
+              <div>
+                {radioStations.map((st, idx) => (
+                  <TrackRow key={st.id} track={st} index={idx} trackList={radioStations} />
+                ))}
+              </div>
+            ))}
 
           {filter === 'artists' &&
             (artists.length === 0 ? (
