@@ -34,6 +34,7 @@ import type { SleepTimerOption, TrackCreditsInfo, ViewRoute } from '../types/mus
 
 interface NowPlayingSheetProps {
   isOpen: boolean;
+  initialPanel?: 'none' | 'lyrics' | 'queue';
   onClose: () => void;
   onNavigate?: (route: ViewRoute) => void;
 }
@@ -49,7 +50,12 @@ const SLEEP_OPTIONS: { label: string; value: SleepTimerOption }[] = [
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
-export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheetProps) {
+export function NowPlayingSheet({
+  isOpen,
+  initialPanel = 'none',
+  onClose,
+  onNavigate,
+}: NowPlayingSheetProps) {
   const {
     currentTrack,
     isPlaying,
@@ -92,14 +98,25 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
     glow: '#1ed760',
   });
   const [visualMode, setVisualMode] = useState<'cover' | 'vinyl'>('cover');
-  const [subPanel, setSubPanel] = useState<'none' | 'queue' | 'sleep' | 'speed' | 'lyrics'>('none');
+  const [subPanel, setSubPanel] = useState<'none' | 'queue' | 'sleep' | 'speed' | 'lyrics'>(initialPanel);
   const [lyrics, setLyrics] = useState<TrackLyrics | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [lyricsOffset, setLyricsOffset] = useState(0);
   const [credits, setCredits] = useState<TrackCreditsInfo | null>(null);
   const [dragY, setDragY] = useState(0);
   const touchStartYRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSubPanel(initialPanel);
+    }
+  }, [isOpen, initialPanel]);
+
+  useEffect(() => {
+    setLyricsOffset(0);
+  }, [currentTrack?.id]);
 
   useEffect(() => {
     if (!currentTrack || currentTrack.isLive) {
@@ -137,13 +154,14 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
     return () => ctrl.abort();
   }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.isLive]);
 
-  const canLiveSync = Boolean(lyrics?.synced.length && !currentTrack?.isPreview);
+  const canLiveSync = Boolean(lyrics?.synced.length);
+  const adjustedTime = currentTime + lyricsOffset;
 
   const activeLyricIndex = (() => {
     if (!canLiveSync || !lyrics) return -1;
     let idx = -1;
     for (let i = 0; i < lyrics.synced.length; i++) {
-      if (currentTime >= lyrics.synced[i].time) idx = i;
+      if (adjustedTime >= lyrics.synced[i].time) idx = i;
       else break;
     }
     return idx;
@@ -246,11 +264,7 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
 
           <div className="text-center min-w-0 px-2">
             <p className="text-[10.5px] uppercase tracking-[0.14em] text-white/75 font-semibold">
-              {isOfflineSource
-                ? 'Playing Offline'
-                : currentTrack.isPreview
-                  ? '30s Preview • Global Catalog'
-                  : 'Playing Full Track'}
+              {isOfflineSource ? 'Playing Offline' : 'Playing Full Track'}
             </p>
             <p className="text-[12.5px] font-bold text-white truncate">
               {currentTrack.album || currentTrack.genre || 'Spoty'}
@@ -550,7 +564,7 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                   Lyrics
                 </span>
                 <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-black/30 text-white">
-                  {canLiveSync ? 'Live Synced' : currentTrack.isPreview ? 'Full Lyrics' : 'Expand'}
+                  {canLiveSync ? 'Live Synced' : 'Expand'}
                 </span>
               </div>
               {lyricsLoading ? (
@@ -770,10 +784,33 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
 
             {subPanel === 'lyrics' && (
               <div className="overflow-y-auto mt-3 space-y-3 pr-1">
-                {currentTrack.isPreview && (lyrics?.plain || lyrics?.synced.length) && (
-                  <p className="text-xs text-[#b3b3b3] bg-white/5 rounded-lg px-3 py-2">
-                    30s previews start mid-song, so time-sync is disabled here. Play a full-length Audius, Archive, or imported MP3 track for live line-by-line sync.
-                  </p>
+                {canLiveSync && (
+                  <div className="flex items-center justify-between gap-2 bg-white/5 rounded-lg px-3 py-2 text-xs">
+                    <span className="text-[#b3b3b3]">Sync offset: {lyricsOffset >= 0 ? `+${lyricsOffset.toFixed(1)}s` : `${lyricsOffset.toFixed(1)}s`}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setLyricsOffset((v) => Number((v - 0.5).toFixed(1)))}
+                        className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-bold"
+                      >
+                        -0.5s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLyricsOffset(0)}
+                        className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[#b3b3b3]"
+                      >
+                        Reset
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLyricsOffset((v) => Number((v + 0.5).toFixed(1)))}
+                        className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-bold"
+                      >
+                        +0.5s
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {lyricsLoading ? (
                   <p className="text-sm text-[#b3b3b3] py-8 text-center">Loading lyrics...</p>
@@ -785,12 +822,12 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                         key={`${line.time}-${idx}`}
                         ref={isCurrent ? activeLyricRef : undefined}
                         type="button"
-                        onClick={() => seek(line.time)}
-                        className={`block w-full text-left text-[20px] font-extrabold leading-snug transition-all duration-200 ${
+                        onClick={() => seek(Math.max(0, line.time - lyricsOffset))}
+                        className={`block w-full text-left text-[22px] font-extrabold leading-snug transition-all duration-200 ${
                           isCurrent
-                            ? 'text-white scale-[1.01]'
+                            ? 'text-white scale-[1.01] drop-shadow-[0_0_18px_rgba(255,255,255,0.35)]'
                             : idx < activeLyricIndex
-                              ? 'text-white/45 hover:text-white/75'
+                              ? 'text-white/40 hover:text-white/75'
                               : 'text-white/65 hover:text-white'
                         }`}
                       >
@@ -798,9 +835,9 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                       </button>
                     );
                   })
-                ) : lyrics?.plain || lyrics?.synced.length ? (
+                ) : lyrics?.plain ? (
                   <p className="text-[16px] font-semibold text-white/90 whitespace-pre-line leading-relaxed">
-                    {lyrics.plain || lyrics.synced.map((l) => l.text).join('\n')}
+                    {lyrics.plain}
                   </p>
                 ) : (
                   <p className="text-sm text-[#b3b3b3] py-8 text-center">

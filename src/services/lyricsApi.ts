@@ -39,9 +39,49 @@ export function parseLrc(lrc: string): LyricLine[] {
 
 function cleanQueryPart(s: string): string {
   return s
-    .replace(/\((feat\.?|ft\.?|official|remix|audio|video)[^)]*\)/gi, '')
+    .replace(/\((feat\.?|ft\.?|official|remix|audio|video|clip|lyrics?)[^)]*\)/gi, '')
     .replace(/\[[^\]]*\]/g, '')
+    .replace(/\s*[-–|]\s*(official|clip|audio|video|lyrics?).*$/i, '')
     .trim();
+}
+
+async function queryLrcLib(
+  params: Record<string, string>,
+  signal?: AbortSignal
+): Promise<LrcLibItem[]> {
+  const url = new URL('https://lrclib.net/api/search');
+  for (const [k, v] of Object.entries(params)) {
+    if (v) url.searchParams.set(k, v);
+  }
+  const res = await fetch(url.toString(), { signal });
+  if (!res.ok) return [];
+  const data = (await res.json()) as LrcLibItem[];
+  return Array.isArray(data) ? data : [];
+}
+
+function pickBestMatch(items: LrcLibItem[], artistHint: string): TrackLyrics | null {
+  if (items.length === 0) return null;
+  const artistLower = artistHint.toLowerCase();
+
+  // 1. Prefer synced lyrics matching the artist
+  const syncedByArtist = items.find(
+    (i) =>
+      i.syncedLyrics &&
+      i.syncedLyrics.trim().length > 0 &&
+      (i.artistName || '').toLowerCase().includes(artistLower)
+  );
+  // 2. Any synced lyrics
+  const anySynced = items.find((i) => i.syncedLyrics && i.syncedLyrics.trim().length > 0);
+  // 3. Plain lyrics matching artist or any plain lyrics
+  const anyPlain = items.find((i) => i.plainLyrics && i.plainLyrics.trim().length > 0);
+
+  const best = syncedByArtist || anySynced || anyPlain;
+  if (!best) return null;
+
+  return {
+    synced: best.syncedLyrics ? parseLrc(best.syncedLyrics) : [],
+    plain: (best.plainLyrics || '').trim(),
+  };
 }
 
 export async function fetchTrackLyrics(
@@ -50,7 +90,7 @@ export async function fetchTrackLyrics(
   signal?: AbortSignal
 ): Promise<TrackLyrics | null> {
   const cleanTitle = cleanQueryPart(title);
-  const cleanArtist = cleanQueryPart(artist);
+  const cleanArtist = cleanQueryPart(artist).split(/[,&]/)[0].trim();
   const cacheKey = `${cleanArtist.toLowerCase()}::${cleanTitle.toLowerCase()}`;
 
   if (lyricsCache.has(cacheKey)) {
@@ -61,31 +101,27 @@ export async function fetchTrackLyrics(
   if (!query) return null;
 
   try {
-    const url = new URL('https://lrclib.net/api/search');
-    url.searchParams.set('q', query);
-    const res = await fetch(url.toString(), { signal });
-    if (!res.ok) return null;
+    // Pass 1: Combined query (fast, catches most songs)
+    let items = await queryLrcLib({ q: query }, signal);
+    let result = pickBestMatch(items, cleanArtist);
 
-    const items = (await res.json()) as LrcLibItem[];
-    if (!Array.isArray(items) || items.length === 0) {
-      lyricsCache.set(cacheKey, null);
-      return null;
+    // Pass 2: Structured track_name + artist_name if Pass 1 had no synced lyrics
+    if (!result || result.synced.length === 0) {
+      const structured = await queryLrcLib(
+        { track_name: cleanTitle, artist_name: cleanArtist },
+        signal
+      );
+      const better = pickBestMatch(structured, cleanArtist);
+      if (better && (better.synced.length > 0 || !result)) {
+        result = better;
+      }
     }
 
-    // Prefer a match with syncedLyrics
-    const best =
-      items.find((i) => i.syncedLyrics && i.syncedLyrics.trim().length > 0) ||
-      items.find((i) => i.plainLyrics && i.plainLyrics.trim().length > 0);
-
-    if (!best) {
-      lyricsCache.set(cacheKey, null);
-      return null;
+    // Pass 3: Title-only fallback filtered by artist
+    if (!result && cleanTitle.length >= 3) {
+      const byTitle = await queryLrcLib({ track_name: cleanTitle }, signal);
+      result = pickBestMatch(byTitle, cleanArtist);
     }
-
-    const result: TrackLyrics = {
-      synced: best.syncedLyrics ? parseLrc(best.syncedLyrics) : [],
-      plain: (best.plainLyrics || '').trim(),
-    };
 
     lyricsCache.set(cacheKey, result);
     return result;

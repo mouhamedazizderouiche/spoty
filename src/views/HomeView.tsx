@@ -37,6 +37,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     importedTracks,
     recentlyPlayed,
     offlineMode,
+    youtubeApiKey,
     userCountry,
     generateSmartPlaylist,
   } = useLibrary();
@@ -79,8 +80,9 @@ export function HomeView({ onNavigate }: HomeViewProps) {
       if (ctrl.signal.aborted) return;
       if (rad.status === 'fulfilled') setLocalRadio(rad.value);
       if (reg.status === 'fulfilled') {
-        setLocalTracks(reg.value.tracks);
-        setLocalArtists(reg.value.artists);
+        // Hide 30s-only tracks completely when YouTube Full-Song Mode isn't active
+        setLocalTracks(youtubeApiKey ? reg.value.tracks : []);
+        setLocalArtists(youtubeApiKey ? reg.value.artists : []);
       }
       if (tr.status === 'fulfilled') setTrending(tr.value);
       if (ug.status === 'fulfilled') setUnderground(ug.value);
@@ -94,7 +96,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     });
 
     return () => ctrl.abort();
-  }, [offlineMode, reloadTick, userCountry]);
+  }, [offlineMode, reloadTick, userCountry, youtubeApiKey]);
 
   const quickPicks = [
     {

@@ -235,27 +235,45 @@ export function PlayerProvider({
 
       if (seq !== loadSeqRef.current) return;
 
-      // Official YouTube Full-Song Mode for preview tracks when user configured a free YT API key
-      if (!downloaded?.audioBlob && !offlineModeRef.current && track.isPreview && youtubeApiKeyRef.current) {
+      // Never play 30-second previews: Deezer/iTunes tracks play exclusively via YouTube Full-Song Mode
+      if (!downloaded?.audioBlob && !offlineModeRef.current && track.isPreview) {
+        if (!youtubeApiKeyRef.current) {
+          stopYouTube();
+          setIsLoading(false);
+          setIsPlaying(false);
+          setError(
+            'Add your free YouTube API key in the top bar to play full-length tracks (30s previews are disabled).'
+          );
+          return;
+        }
         const vid =
           track.youtubeVideoId ||
           (await searchYouTubeVideoId(track.title, track.artist, youtubeApiKeyRef.current));
         if (seq !== loadSeqRef.current) return;
-        if (vid) {
-          audio.pause();
-          revokeCurrentObjectUrl();
-          setIsOfflineSource(false);
-          setActiveYouTubeId(vid);
-          setCurrentTrack({ ...track, youtubeVideoId: vid, isPreview: false });
-          setCurrentTime(0);
-          setDuration(track.duration || 0);
-          try {
-            await startYouTubeVideo(vid);
-            onTrackPlayed?.({ ...track, youtubeVideoId: vid, isPreview: false });
-            return;
-          } catch {
-            stopYouTube();
-          }
+        if (!vid) {
+          stopYouTube();
+          setIsLoading(false);
+          setIsPlaying(false);
+          setError('No full-length YouTube stream was found for this song.');
+          return;
+        }
+        audio.pause();
+        revokeCurrentObjectUrl();
+        setIsOfflineSource(false);
+        setActiveYouTubeId(vid);
+        setCurrentTrack({ ...track, youtubeVideoId: vid, isPreview: false });
+        setCurrentTime(0);
+        setDuration(track.duration || 0);
+        try {
+          await startYouTubeVideo(vid);
+          onTrackPlayed?.({ ...track, youtubeVideoId: vid, isPreview: false });
+          return;
+        } catch {
+          stopYouTube();
+          setIsLoading(false);
+          setIsPlaying(false);
+          setError('Unable to start full-length YouTube playback for this song.');
+          return;
         }
       }
 

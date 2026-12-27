@@ -35,6 +35,7 @@ export function DetailView({ route, onBack }: DetailViewProps) {
     importedTracks,
     recentlyPlayed,
     playlists,
+    youtubeApiKey,
     startPlaylistDownload,
     deleteUserPlaylist,
     removeTrackFromPlaylist,
@@ -181,12 +182,14 @@ export function DetailView({ route, onBack }: DetailViewProps) {
     };
   }, [artwork, route.kind]);
 
+  const visibleTracks = youtubeApiKey ? tracks : tracks.filter((t) => !t.isPreview);
+
   const handlePlayAll = () => {
-    if (tracks.length === 0) return;
+    if (visibleTracks.length === 0) return;
     const first = shuffle
-      ? tracks[Math.floor(Math.random() * tracks.length)]
-      : tracks[0];
-    void playTrack(first, tracks);
+      ? visibleTracks[Math.floor(Math.random() * visibleTracks.length)]
+      : visibleTracks[0];
+    void playTrack(first, visibleTracks);
   };
 
   return (
@@ -272,7 +275,7 @@ export function DetailView({ route, onBack }: DetailViewProps) {
               type="button"
               aria-label="Play all"
               onClick={handlePlayAll}
-              disabled={tracks.length === 0}
+              disabled={visibleTracks.length === 0}
               className="w-14 h-14 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] hover:scale-105 text-black flex items-center justify-center shadow-[0_10px_32px_rgba(30,215,96,0.45)] active:scale-95 transition disabled:opacity-40"
             >
               <Play className="w-6 h-6 fill-black ml-0.5" />
@@ -335,22 +338,24 @@ export function DetailView({ route, onBack }: DetailViewProps) {
         <div className="py-12 flex justify-center">
           <span className="w-7 h-7 border-2 border-[#1ed760]/30 border-t-[#1ed760] rounded-full animate-spin" />
         </div>
-      ) : tracks.length === 0 ? (
+      ) : visibleTracks.length === 0 ? (
         <p className="text-sm text-[#b3b3b3] text-center py-12 px-6">
-          No songs here yet.
+          {tracks.length > 0 && !youtubeApiKey
+            ? 'Add your free YouTube API key in the top bar to play these full-length songs.'
+            : 'No songs here yet.'}
         </p>
       ) : (
         <div className="pt-2">
           {route.kind === 'artist' && (
             <h2 className="text-[22px] font-bold tracking-tight px-4 pb-2">Popular</h2>
           )}
-          {tracks.map((track, idx) => (
+          {visibleTracks.map((track, idx) => (
             <TrackRow
               key={`${track.id}-${idx}`}
               track={track}
               index={idx}
               showIndex={true}
-              trackList={tracks}
+              trackList={visibleTracks}
               onRemoveFromPlaylist={
                 route.kind === 'playlist' && route.isLocal
                   ? () => void removeTrackFromPlaylist(route.playlistId, track.id)

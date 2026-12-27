@@ -20,7 +20,7 @@ export function SearchView({
   externalQuery,
   onExternalQueryChange,
 }: SearchViewProps) {
-  const { offlineMode, downloads, userCountry, generateSmartPlaylist } = useLibrary();
+  const { offlineMode, downloads, userCountry, youtubeApiKey, generateSmartPlaylist } = useLibrary();
   const { playTrack } = usePlayer();
 
   const [internalQuery, setInternalQuery] = useState('');
@@ -92,10 +92,11 @@ export function SearchView({
   }, [query, offlineMode, userCountry]);
 
   const trimmed = query.trim();
-  const displayedTracks = useMemo(
-    () => (filter === 'full' ? tracks.filter((t) => !t.isPreview) : tracks),
-    [filter, tracks]
-  );
+  const displayedTracks = useMemo(() => {
+    // Never show 30s-only preview tracks when YouTube Full-Song Mode is off
+    const eligible = youtubeApiKey ? tracks : tracks.filter((t) => !t.isPreview);
+    return filter === 'full' ? eligible.filter((t) => !t.isPreview) : eligible;
+  }, [filter, tracks, youtubeApiKey]);
   const topTrack = displayedTracks[0];
 
   return (
@@ -270,8 +271,8 @@ export function SearchView({
                       <p className="text-sm text-[#b3b3b3] truncate mt-1">
                         {topTrack.artist}
                       </p>
-                      <span className="inline-block mt-2 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-black/50 text-white">
-                        {topTrack.isPreview ? '30s Preview' : 'Full Track'}
+                      <span className="inline-block mt-2 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-black/50 text-[#1ed760]">
+                        Full Song
                       </span>
                     </div>
                     <div className="absolute right-4 bottom-4 w-12 h-12 rounded-full bg-[#1ed760] text-black flex items-center justify-center shadow-xl">

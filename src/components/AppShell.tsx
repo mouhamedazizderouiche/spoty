@@ -44,7 +44,7 @@ interface AppShellProps {
   onNavigate: (route: ViewRoute) => void;
   onGlobalSearch: (q: string) => void;
   globalSearchQuery: string;
-  onOpenNowPlaying: () => void;
+  onOpenNowPlaying: (initialPanel?: 'none' | 'lyrics' | 'queue') => void;
   miniPlayer: React.ReactNode;
   children: React.ReactNode;
 }
@@ -451,7 +451,7 @@ export function AppShell({
               <button
                 type="button"
                 aria-label="Expand now playing"
-                onClick={onOpenNowPlaying}
+                onClick={() => onOpenNowPlaying('none')}
                 className="w-8 h-8 rounded-full hover:bg-[#1f1f1f] flex items-center justify-center text-[#b3b3b3] hover:text-white"
               >
                 <Maximize2 className="w-4 h-4" />
@@ -479,7 +479,7 @@ export function AppShell({
                     className="absolute -inset-2 rounded-[14px] blur-2xl opacity-25 pointer-events-none transition-colors duration-700"
                   />
                   <div
-                    onClick={onOpenNowPlaying}
+                    onClick={() => onOpenNowPlaying('none')}
                     className="relative w-full aspect-square rounded-[10px] overflow-hidden bg-[#1f1f1f] ring-1 ring-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.65)] cursor-pointer hover:scale-[1.015] transition duration-300"
                   >
                     <img
@@ -495,7 +495,7 @@ export function AppShell({
                 <div className="min-w-0">
                   <button
                     type="button"
-                    onClick={onOpenNowPlaying}
+                    onClick={() => onOpenNowPlaying('none')}
                     className="text-[20px] font-extrabold text-white truncate block hover:underline text-left w-full"
                   >
                     {currentTrack.title}
@@ -541,11 +541,7 @@ export function AppShell({
                       <BadgeCheck className="w-4 h-4 text-[#1ed760] shrink-0" />
                     </div>
                     <p className="text-xs text-[#b3b3b3]">
-                      {isYouTubePlayback
-                        ? 'Full Song • YouTube'
-                        : currentTrack.isPreview
-                          ? '30s Preview'
-                          : 'Full Track'}
+                      {isYouTubePlayback ? 'Full Song • YouTube' : 'Full Track'}
                     </p>
                   </div>
                 </div>
@@ -568,7 +564,7 @@ export function AppShell({
                   <p className="text-sm font-bold text-white">Credits</p>
                   <button
                     type="button"
-                    onClick={onOpenNowPlaying}
+                    onClick={() => onOpenNowPlaying('none')}
                     className="text-xs font-bold text-[#b3b3b3] hover:text-white"
                   >
                     Show all
@@ -599,7 +595,7 @@ export function AppShell({
                     <p className="text-sm font-bold text-white">Next in queue</p>
                     <button
                       type="button"
-                      onClick={onOpenNowPlaying}
+                      onClick={() => onOpenNowPlaying('queue')}
                       className="text-xs font-bold text-[#b3b3b3] hover:text-white"
                     >
                       Open queue
@@ -649,13 +645,13 @@ export function AppShell({
               <img
                 src={currentTrack.artwork || FALLBACK_ARTWORK}
                 alt={currentTrack.title}
-                onClick={onOpenNowPlaying}
+                onClick={() => onOpenNowPlaying('none')}
                 className="w-14 h-14 rounded-[6px] object-cover shrink-0 cursor-pointer shadow"
               />
               <div className="min-w-0">
                 <button
                   type="button"
-                  onClick={onOpenNowPlaying}
+                  onClick={() => onOpenNowPlaying('none')}
                   className="text-[14px] font-semibold text-white hover:underline truncate block max-w-full"
                 >
                   {currentTrack.title}
@@ -756,21 +752,25 @@ export function AppShell({
           </div>
         </div>
 
-        {/* Right: Lyrics, Queue, Volume, Fullscreen */}
+        {/* Right: Direct Lyrics, Direct Queue, Volume, Fullscreen */}
         <div className="w-[30%] flex items-center justify-end gap-3">
           <button
             type="button"
-            aria-label="Lyrics & Now Playing"
-            onClick={onOpenNowPlaying}
-            className="text-[#b3b3b3] hover:text-white transition"
+            aria-label="Live Synced Lyrics"
+            title="Live Synced Lyrics"
+            onClick={() => onOpenNowPlaying('lyrics')}
+            disabled={!currentTrack}
+            className="text-[#b3b3b3] hover:text-[#1ed760] transition disabled:opacity-30"
           >
             <Mic2 className="w-4 h-4" />
           </button>
           <button
             type="button"
             aria-label="Queue"
-            onClick={onOpenNowPlaying}
-            className="text-[#b3b3b3] hover:text-white transition"
+            title="Up Next Queue"
+            onClick={() => onOpenNowPlaying('queue')}
+            disabled={!currentTrack}
+            className="text-[#b3b3b3] hover:text-white transition disabled:opacity-30"
           >
             <ListMusic className="w-4 h-4" />
           </button>
@@ -796,7 +796,7 @@ export function AppShell({
           <button
             type="button"
             aria-label="Fullscreen Cinema Mode"
-            onClick={onOpenNowPlaying}
+            onClick={() => onOpenNowPlaying('none')}
             disabled={!currentTrack}
             className="text-[#b3b3b3] hover:text-white transition disabled:opacity-30"
           >

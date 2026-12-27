@@ -15,6 +15,7 @@ function SpotyContent() {
   const { offlineMode, youtubeApiKey, recordPlay, toast } = useLibrary();
   const [stack, setStack] = useState<ViewRoute[]>([{ kind: 'home' }]);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [nowPlayingPanel, setNowPlayingPanel] = useState<'none' | 'lyrics' | 'queue'>('none');
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
 
   const current = stack[stack.length - 1];
@@ -51,8 +52,18 @@ function SpotyContent() {
         onNavigate={navigate}
         globalSearchQuery={globalSearchQuery}
         onGlobalSearch={setGlobalSearchQuery}
-        onOpenNowPlaying={() => setNowPlayingOpen(true)}
-        miniPlayer={<MiniPlayer onOpenNowPlaying={() => setNowPlayingOpen(true)} />}
+        onOpenNowPlaying={(initialPanel = 'none') => {
+          setNowPlayingPanel(initialPanel);
+          setNowPlayingOpen(true);
+        }}
+        miniPlayer={
+          <MiniPlayer
+            onOpenNowPlaying={() => {
+              setNowPlayingPanel('none');
+              setNowPlayingOpen(true);
+            }}
+          />
+        }
       >
         {current.kind === 'home' && <HomeView onNavigate={navigate} />}
         {current.kind === 'search' && (
@@ -70,7 +81,11 @@ function SpotyContent() {
 
       <NowPlayingSheet
         isOpen={nowPlayingOpen}
-        onClose={() => setNowPlayingOpen(false)}
+        initialPanel={nowPlayingPanel}
+        onClose={() => {
+          setNowPlayingOpen(false);
+          setNowPlayingPanel('none');
+        }}
         onNavigate={navigate}
       />
 
