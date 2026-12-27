@@ -77,6 +77,8 @@ export function PlayerProvider({
   const loadSeqRef = useRef(0);
   const sleepTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const ytReadyRef = useRef(false);
+  const ytPendingVideoRef = useRef<string | null>(null);
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const ytTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ytCandidatesRef = useRef<string[]>([]);
@@ -139,8 +141,8 @@ export function PlayerProvider({
   const startYouTubeVideo = useCallback(
     async (videoId: string) => {
       await loadYouTubeIframeApi();
-      // Let React paint the docked video container before YT.Player mounts
-      await new Promise((r) => setTimeout(r, 40));
+      // Let React paint the docked video container with real dimensions before YT.Player mounts
+      await new Promise((r) => setTimeout(r, 80));
       const container = ytContainerRef.current;
       if (!container) return;
 
@@ -153,14 +155,32 @@ export function PlayerProvider({
         };
       };
 
-      if (ytPlayerRef.current) {
+      ytPendingVideoRef.current = videoId;
+
+      if (
+        ytPlayerRef.current &&
+        ytReadyRef.current &&
+        typeof ytPlayerRef.current.loadVideoById === 'function' &&
+        container.querySelector('iframe')
+      ) {
         ytPlayerRef.current.loadVideoById(videoId);
         ytPlayerRef.current.setVolume(Math.round(volume * 100));
         ytPlayerRef.current.setPlaybackRate(playbackRate);
+        ytPlayerRef.current.playVideo();
       } else {
+        try {
+          ytPlayerRef.current?.destroy();
+        } catch {
+          // ignore
+        }
+        ytPlayerRef.current = null;
+        ytReadyRef.current = false;
         container.innerHTML = '';
         const host = document.createElement('div');
+        host.style.width = '100%';
+        host.style.height = '100%';
         container.appendChild(host);
+
         ytPlayerRef.current = new win.YT.Player(host, {
           videoId,
           width: '100%',
@@ -170,11 +190,18 @@ export function PlayerProvider({
             playsinline: 1,
             rel: 0,
             modestbranding: 1,
+            enablejsapi: 1,
+            origin: window.location.origin,
           },
           events: {
             onReady: (ev: { target: YTPlayerInstance }) => {
+              ytReadyRef.current = true;
               ev.target.setVolume(Math.round(volume * 100));
               ev.target.setPlaybackRate(playbackRate);
+              const latest = ytPendingVideoRef.current;
+              if (latest && latest !== videoId) {
+                ev.target.loadVideoById(latest);
+              }
               ev.target.playVideo();
             },
             onStateChange: (ev: { data: number; target: YTPlayerInstance }) => {
@@ -197,11 +224,15 @@ export function PlayerProvider({
               }
             },
             onError: () => {
-              // Auto-fallback to next embeddable candidate if label blocked embedding (101/150)
               const nextIdx = ytCandidateIdxRef.current + 1;
-              if (nextIdx < ytCandidatesRef.current.length && ytPlayerRef.current) {
+              if (
+                nextIdx < ytCandidatesRef.current.length &&
+                ytPlayerRef.current &&
+                ytReadyRef.current
+              ) {
                 ytCandidateIdxRef.current = nextIdx;
                 const fallbackId = ytCandidatesRef.current[nextIdx];
+                ytPendingVideoRef.current = fallbackId;
                 setActiveYouTubeId(fallbackId);
                 ytPlayerRef.current.loadVideoById(fallbackId);
               } else {
@@ -219,7 +250,7 @@ export function PlayerProvider({
       if (ytTimerRef.current) clearInterval(ytTimerRef.current);
       ytTimerRef.current = setInterval(() => {
         const p = ytPlayerRef.current;
-        if (!p) return;
+        if (!p || !ytReadyRef.current) return;
         try {
           const t = p.getCurrentTime();
           const d = p.getDuration();
@@ -230,11 +261,17 @@ export function PlayerProvider({
         }
       }, 300);
     },
-    [playbackRate, volume]
+    [onPlayerError, playbackRate, volume]
   );
 
   const mountYouTubeContainer = useCallback((el: HTMLDivElement | null) => {
-    ytContainerRef.current = el;
+    if (el !== ytContainerRef.current) {
+      ytContainerRef.current = el;
+      if (!el || !el.querySelector('iframe')) {
+        ytPlayerRef.current = null;
+        ytReadyRef.current = false;
+      }
+    }
   }, []);
 
   const loadAndPlay = useCallback(

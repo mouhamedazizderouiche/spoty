@@ -467,11 +467,11 @@ export function AppShell({
           <div
             className={
               isYouTubePlayback
-                ? 'w-full max-w-[360px] mx-auto lg:max-w-none aspect-video rounded-[10px] overflow-hidden bg-black ring-1 ring-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.65)] shrink-0'
+                ? 'w-full max-w-[360px] mx-auto lg:max-w-none min-h-[180px] aspect-video rounded-[10px] overflow-hidden bg-black ring-1 ring-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.65)] shrink-0'
                 : 'w-full h-0 overflow-hidden opacity-0 pointer-events-none'
             }
           >
-            <div ref={mountYouTubeContainer} className="w-full h-full" />
+            <div ref={mountYouTubeContainer} className="w-full h-full min-h-[180px]" />
           </div>
 
           {currentTrack ? (
