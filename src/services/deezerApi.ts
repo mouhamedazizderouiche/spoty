@@ -90,12 +90,13 @@ function mapDeezerTrack(raw: DeezerTrackRaw): Track | null {
 }
 
 function mapDeezerArtist(raw: DeezerArtistRaw): Artist {
+  const safeName = raw?.name || 'Artist';
   return {
-    id: `deezer-artist-${raw.id}`,
-    name: raw.name,
-    handle: raw.name.toLowerCase().replace(/\s+/g, ''),
-    avatar: raw.picture_xl || raw.picture_big || raw.picture_medium || FALLBACK_ARTWORK,
-    followerCount: raw.nb_fan,
+    id: `deezer-artist-${raw?.id ?? 'unknown'}`,
+    name: safeName,
+    handle: safeName.toLowerCase().replace(/\s+/g, ''),
+    avatar: raw?.picture_xl || raw?.picture_big || raw?.picture_medium || FALLBACK_ARTWORK,
+    followerCount: raw?.nb_fan,
     source: 'deezer',
   };
 }
@@ -133,17 +134,28 @@ export async function getDeezerArtistWithTracks(
   artistId: string
 ): Promise<{ artist: Artist; tracks: Track[] }> {
   const rawId = artistId.replace(/^deezer-artist-/, '');
-  const [artistRaw, topRaw] = await Promise.all([
+  const [artistSettled, topSettled] = await Promise.allSettled([
     deezerJsonp<DeezerArtistRaw>(`https://api.deezer.com/artist/${encodeURIComponent(rawId)}`),
     deezerJsonp<{ data?: DeezerTrackRaw[] }>(
       `https://api.deezer.com/artist/${encodeURIComponent(rawId)}/top?limit=100`
     ),
   ]);
 
-  const artist = mapDeezerArtist(artistRaw);
-  const tracks = Array.isArray(topRaw?.data)
-    ? topRaw.data.map(mapDeezerTrack).filter((t): t is Track => t !== null)
-    : [];
+  const tracks =
+    topSettled.status === 'fulfilled' && Array.isArray(topSettled.value?.data)
+      ? topSettled.value.data.map(mapDeezerTrack).filter((t): t is Track => t !== null)
+      : [];
+
+  const artist =
+    artistSettled.status === 'fulfilled' && artistSettled.value?.name
+      ? mapDeezerArtist(artistSettled.value)
+      : {
+          id: `deezer-artist-${rawId}`,
+          name: tracks[0]?.artist || 'Artist',
+          handle: (tracks[0]?.artist || 'artist').toLowerCase().replace(/\s+/g, ''),
+          avatar: tracks[0]?.artwork || FALLBACK_ARTWORK,
+          source: 'deezer' as const,
+        };
 
   return { artist, tracks };
 }

@@ -46,7 +46,7 @@ export async function searchAllCatalogs(
     mergedTracks.push(t);
   };
 
-  // Full-length tracks first (Audius & Internet Archive), then Deezer MENA (has rank/duration) & iTunes
+  // Full-length tracks first (Audius & Internet Archive), then Deezer MENA & iTunes
   for (const t of [...audiusTracks, ...archiveTracks]) addUnique(t);
   for (const t of deezerTracks) addUnique(t);
   for (const t of itunesTracks) addUnique(t);
@@ -73,18 +73,33 @@ export async function getAnyArtistWithTracks(
   artistNameHint?: string,
   signal?: AbortSignal
 ): Promise<{ artist: Artist; tracks: Track[] }> {
-  const base = artistId.startsWith('deezer-artist-')
-    ? await getDeezerArtistWithTracks(artistId)
-    : artistId.startsWith('itunes-artist-')
-      ? await getItunesArtistWithTracks(artistId, signal)
-      : await getArtistWithTracks(artistId, signal);
+  let base: { artist: Artist; tracks: Track[] } = {
+    artist: {
+      id: artistId,
+      name: artistNameHint || 'Artist',
+      handle: (artistNameHint || 'artist').toLowerCase().replace(/\s+/g, ''),
+      avatar: '',
+    },
+    tracks: [],
+  };
+
+  try {
+    base = artistId.startsWith('deezer-artist-')
+      ? await getDeezerArtistWithTracks(artistId)
+      : artistId.startsWith('itunes-artist-')
+        ? await getItunesArtistWithTracks(artistId, signal)
+        : await getArtistWithTracks(artistId, signal);
+  } catch {
+    // Primary lookup failed (e.g. Brave Shields blocking JSONP or timeout); fall back below
+  }
 
   const name = (artistNameHint || base.artist.name || '').trim();
-  if (!name) return base;
+  if (!name || name === 'Artist') return base;
 
-  const [extraDeezer, extraItunes, extraAudius] = await Promise.allSettled([
+  const [extraDeezer, extraItunesTn, extraItunesFr, extraAudius] = await Promise.allSettled([
     searchDeezerCatalog(name, 50),
-    searchItunesTracks(name, 200, 'US', signal),
+    searchItunesTracks(name, 200, 'TN', signal),
+    searchItunesTracks(name, 200, 'FR', signal),
     searchCatalog(name, signal),
   ]);
 
@@ -114,11 +129,21 @@ export async function getAnyArtistWithTracks(
     }
   }
 
-  if (extraItunes.status === 'fulfilled') {
-    for (const t of extraItunes.value.tracks) {
-      if (t.artist.toLowerCase().includes(needle)) pushUnique(t);
+  for (const res of [extraItunesTn, extraItunesFr]) {
+    if (res.status === 'fulfilled') {
+      for (const t of res.value.tracks) {
+        if (t.artist.toLowerCase().includes(needle)) {
+          pushUnique(t);
+        }
+      }
     }
   }
 
-  return { artist: base.artist, tracks: merged };
+  const finalArtist: Artist = {
+    ...base.artist,
+    name: base.artist.name && base.artist.name !== 'Artist' ? base.artist.name : name,
+    avatar: base.artist.avatar || merged[0]?.artwork || '',
+  };
+
+  return { artist: finalArtist, tracks: merged };
 }

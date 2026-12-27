@@ -250,29 +250,38 @@ export function DetailView({ route, onBack }: DetailViewProps) {
           </div>
         </div>
 
-        {/* Action Bar */}
-        <div className="flex items-center justify-between mt-5">
-          <div className="flex items-center gap-3">
-            {tracks.length > 0 && (
-              <button
-                type="button"
-                aria-label="Download all tracks"
-                onClick={() => void startPlaylistDownload(tracks)}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition"
-              >
-                <Download className="w-4 h-4 text-[#1ed760]" />
-                <span>Download All</span>
-              </button>
-            )}
+        {/* Action Bar (Spotify layout: Green Play FAB on left, Shuffle, Follow, Download All) */}
+        <div className="flex items-center justify-between mt-6">
+          <div className="flex items-center gap-3.5">
+            <button
+              type="button"
+              aria-label="Play all"
+              onClick={handlePlayAll}
+              disabled={tracks.length === 0}
+              className="w-14 h-14 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] hover:scale-105 text-black flex items-center justify-center shadow-xl active:scale-95 transition disabled:opacity-40"
+            >
+              <Play className="w-6 h-6 fill-black ml-0.5" />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Toggle shuffle"
+              onClick={toggleShuffle}
+              className={`w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/10 transition ${
+                shuffle ? 'text-[#1ed760]' : 'text-[#b3b3b3] hover:text-white'
+              }`}
+            >
+              <Shuffle className="w-5 h-5" />
+            </button>
 
             {artistObj && (
               <button
                 type="button"
                 onClick={() => toggleSaveArtist(artistObj)}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition ${
+                className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold border transition ${
                   isArtistSaved(artistObj.id)
                     ? 'border-[#1ed760] text-[#1ed760]'
-                    : 'border-white/40 text-white'
+                    : 'border-white/40 hover:border-white text-white'
                 }`}
               >
                 {isArtistSaved(artistObj.id) ? (
@@ -290,26 +299,18 @@ export function DetailView({ route, onBack }: DetailViewProps) {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Toggle shuffle"
-              onClick={toggleShuffle}
-              className={`w-11 h-11 flex items-center justify-center rounded-full ${
-                shuffle ? 'text-[#1ed760]' : 'text-[#b3b3b3]'
-              }`}
-            >
-              <Shuffle className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Play all"
-              onClick={handlePlayAll}
-              disabled={tracks.length === 0}
-              className="w-14 h-14 rounded-full bg-[#1ed760] text-black flex items-center justify-center shadow-xl active:scale-95 transition disabled:opacity-40"
-            >
-              <Play className="w-6 h-6 fill-black ml-0.5" />
-            </button>
+          <div className="flex items-center gap-2">
+            {tracks.length > 0 && (
+              <button
+                type="button"
+                aria-label="Download all tracks"
+                onClick={() => void startPlaylistDownload(tracks)}
+                className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition"
+              >
+                <Download className="w-4 h-4 text-[#1ed760]" />
+                <span>Download All</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
