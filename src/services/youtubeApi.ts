@@ -26,8 +26,8 @@ export async function searchYouTubeVideoIds(
   url.searchParams.set('part', 'snippet');
   url.searchParams.set('type', 'video');
   url.searchParams.set('videoEmbeddable', 'true');
-  url.searchParams.set('maxResults', '5');
-  url.searchParams.set('q', `${artist} ${title} audio`);
+  url.searchParams.set('maxResults', '10');
+  url.searchParams.set('q', `${artist} ${title} lyrics audio`);
   url.searchParams.set('key', trimmedKey);
 
   try {

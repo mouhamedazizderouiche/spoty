@@ -181,6 +181,7 @@ export function PlayerProvider({
         host.style.height = '100%';
         container.appendChild(host);
 
+        const isRawIp = /^https?:\/\/\d+\.\d+\.\d+\.\d+/.test(window.location.origin);
         ytPlayerRef.current = new win.YT.Player(host, {
           videoId,
           width: '100%',
@@ -191,7 +192,7 @@ export function PlayerProvider({
             rel: 0,
             modestbranding: 1,
             enablejsapi: 1,
-            origin: window.location.origin,
+            ...(isRawIp ? {} : { origin: window.location.origin }),
           },
           events: {
             onReady: (ev: { target: YTPlayerInstance }) => {
@@ -223,22 +224,23 @@ export function PlayerProvider({
                 }
               }
             },
-            onError: () => {
+            onError: (ev: { data: number; target: YTPlayerInstance }) => {
               const nextIdx = ytCandidateIdxRef.current + 1;
-              if (
-                nextIdx < ytCandidatesRef.current.length &&
-                ytPlayerRef.current &&
-                ytReadyRef.current
-              ) {
+              if (nextIdx < ytCandidatesRef.current.length) {
                 ytCandidateIdxRef.current = nextIdx;
                 const fallbackId = ytCandidatesRef.current[nextIdx];
                 ytPendingVideoRef.current = fallbackId;
                 setActiveYouTubeId(fallbackId);
-                ytPlayerRef.current.loadVideoById(fallbackId);
+                try {
+                  ev.target.loadVideoById(fallbackId);
+                } catch {
+                  // Will load on ready
+                }
               } else {
                 setIsLoading(false);
                 setIsPlaying(false);
-                const msg = 'YouTube video could not be embedded for this track.';
+                const msg =
+                  'YouTube blocked embedding this song (Error 150). Try opening via http://localhost:5173 instead of 127.0.0.1.';
                 setError(msg);
                 onPlayerError?.(msg);
               }
