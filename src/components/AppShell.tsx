@@ -256,7 +256,7 @@ export function AppShell({
       </header>
 
       {/* Main 3-Column Spotify Workspace */}
-      <div className="flex flex-1 min-h-0 md:px-2 md:gap-2 overflow-hidden">
+      <div className="flex flex-col lg:flex-row flex-1 min-h-0 md:px-2 md:gap-2 overflow-hidden">
         {/* Left Sidebar — Your Library (Screenshot 2) */}
         <aside className="hidden md:flex md:flex-col w-[280px] lg:w-[300px] shrink-0 bg-[#121212] rounded-[8px] overflow-hidden">
           <div className="p-4 pb-2 flex items-center justify-between">
@@ -432,7 +432,7 @@ export function AppShell({
           <div className="relative z-[1] pb-36 md:pb-10">{children}</div>
         </main>
 
-        {/* Right Sidebar — Dynamic Ambient Now Playing Panel (Screenshot 2) */}
+        {/* Right Sidebar — Dynamic Ambient Now Playing Panel (Docked YouTube Video Card inside Spotify layout) */}
         <aside
           style={
             currentTrack
@@ -441,9 +441,13 @@ export function AppShell({
                 }
               : undefined
           }
-          className="hidden xl:flex xl:flex-col w-[328px] shrink-0 bg-[#121212] rounded-[10px] border border-white/[0.06] overflow-y-auto p-4 space-y-4 transition-[background] duration-700"
+          className={`${
+            isYouTubePlayback
+              ? 'order-first lg:order-none flex flex-col w-full lg:w-[328px] shrink-0 max-h-[230px] lg:max-h-none'
+              : 'hidden lg:flex lg:flex-col lg:w-[328px] shrink-0'
+          } bg-[#121212] md:rounded-[10px] border border-white/[0.06] overflow-y-auto p-3 lg:p-4 space-y-3 lg:space-y-4 transition-[background] duration-700`}
         >
-          <div className="flex items-center justify-between">
+          <div className="hidden lg:flex items-center justify-between">
             <p className="text-sm font-bold text-white truncate">
               {currentTrack ? 'Now Playing' : 'Spoty'}
             </p>
@@ -459,9 +463,21 @@ export function AppShell({
             )}
           </div>
 
+          {/* Native Docked Spotify Video / Canvas Slot (no floating pop-up) */}
+          <div
+            className={
+              isYouTubePlayback
+                ? 'w-full max-w-[360px] mx-auto lg:max-w-none aspect-video rounded-[10px] overflow-hidden bg-black ring-1 ring-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.65)] shrink-0'
+                : 'w-full h-0 overflow-hidden opacity-0 pointer-events-none'
+            }
+          >
+            <div ref={mountYouTubeContainer} className="w-full h-full" />
+          </div>
+
           {currentTrack ? (
-            <>
-              <div className="relative">
+            <div className={isYouTubePlayback ? 'hidden lg:block space-y-4' : 'space-y-4'}>
+              {!isYouTubePlayback && (
+                <div className="relative">
                   <div
                     style={{ backgroundColor: palette.glow }}
                     className="absolute -inset-2 rounded-[14px] blur-2xl opacity-25 pointer-events-none transition-colors duration-700"
@@ -477,6 +493,7 @@ export function AppShell({
                     />
                   </div>
                 </div>
+              )}
 
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -605,7 +622,7 @@ export function AppShell({
                   </button>
                 </div>
               )}
-            </>
+            </div>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center text-[#b3b3b3] px-4 space-y-2">
               <img src="/icons/icon-192.png" alt="Spoty" className="w-14 h-14 rounded-full opacity-70" />
@@ -819,17 +836,6 @@ export function AppShell({
             })}
           </div>
         </nav>
-      </div>
-
-      {/* Always-mounted responsive YouTube Full-Song Player Dock (works on iPhone, laptop, and 4K desktop) */}
-      <div
-        className={
-          isYouTubePlayback
-            ? 'fixed z-40 bottom-[132px] right-3 md:bottom-[98px] md:right-4 w-[220px] sm:w-[270px] aspect-video rounded-[10px] overflow-hidden bg-black ring-1 ring-white/20 shadow-[0_18px_50px_rgba(0,0,0,0.85)]'
-            : 'fixed -left-[9999px] top-0 w-[240px] h-[135px] opacity-0 pointer-events-none'
-        }
-      >
-        <div ref={mountYouTubeContainer} className="w-full h-full" />
       </div>
 
       {/* YouTube Full-Song API Key Settings Modal */}

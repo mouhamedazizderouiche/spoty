@@ -139,6 +139,8 @@ export function PlayerProvider({
   const startYouTubeVideo = useCallback(
     async (videoId: string) => {
       await loadYouTubeIframeApi();
+      // Let React paint the docked video container before YT.Player mounts
+      await new Promise((r) => setTimeout(r, 40));
       const container = ytContainerRef.current;
       if (!container) return;
 
