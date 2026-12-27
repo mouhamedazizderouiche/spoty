@@ -180,9 +180,9 @@ export async function searchCatalog(
   }
 
   const [rawTracks, rawUsers, rawPlaylists] = await Promise.all([
-    audiusFetch<AudiusTrack[]>('/tracks/search', { query: q, limit: 25 }, signal),
-    audiusFetch<AudiusUser[]>('/users/search', { query: q, limit: 12 }, signal),
-    audiusFetch<AudiusPlaylist[]>('/playlists/search', { query: q, limit: 12 }, signal),
+    audiusFetch<AudiusTrack[]>('/tracks/search', { query: q, limit: 50 }, signal),
+    audiusFetch<AudiusUser[]>('/users/search', { query: q, limit: 20 }, signal),
+    audiusFetch<AudiusPlaylist[]>('/playlists/search', { query: q, limit: 20 }, signal),
   ]);
 
   return {
@@ -198,7 +198,7 @@ export async function getArtistWithTracks(
 ): Promise<{ artist: Artist; tracks: Track[] }> {
   const [rawUser, rawTracks] = await Promise.all([
     audiusFetch<AudiusUser>(`/users/${encodeURIComponent(artistId)}`, {}, signal),
-    audiusFetch<AudiusTrack[]>(`/users/${encodeURIComponent(artistId)}/tracks`, { limit: 30 }, signal),
+    audiusFetch<AudiusTrack[]>(`/users/${encodeURIComponent(artistId)}/tracks`, { limit: 100 }, signal),
   ]);
 
   return {

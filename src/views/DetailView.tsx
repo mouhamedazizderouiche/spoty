@@ -148,8 +148,8 @@ export function DetailView({ route, onBack }: DetailViewProps) {
           setTitle(artist.name);
           setSubtitle(
             artist.followerCount
-              ? `${artist.followerCount.toLocaleString()} followers`
-              : `${list.length} top songs`
+              ? `${artist.followerCount.toLocaleString()} followers • ${list.length} songs`
+              : `${list.length} songs`
           );
           setArtwork(artist.avatar || FALLBACK_ARTWORK);
           setTracks(list);

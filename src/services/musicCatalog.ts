@@ -11,7 +11,7 @@ export async function searchAllCatalogs(
 
   const [audiusRes, itunesRes] = await Promise.allSettled([
     searchCatalog(q, signal),
-    searchItunesTracks(q, 25, 'TN', signal),
+    searchItunesTracks(q, 100, 'TN', signal),
   ]);
 
   const audiusTracks = audiusRes.status === 'fulfilled' ? audiusRes.value.tracks : [];

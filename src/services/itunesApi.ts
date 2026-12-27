@@ -44,7 +44,7 @@ function mapItunesTrack(item: ItunesResult): Track | null {
 
 export async function searchItunesTracks(
   query: string,
-  limit = 25,
+  limit = 100,
   country = 'TN',
   signal?: AbortSignal
 ): Promise<{ tracks: Track[]; artists: Artist[] }> {
@@ -99,7 +99,7 @@ export async function getItunesArtistWithTracks(
   url.searchParams.set('id', rawId);
   url.searchParams.set('entity', 'song');
   url.searchParams.set('country', 'TN');
-  url.searchParams.set('limit', '30');
+  url.searchParams.set('limit', '200');
 
   const res = await fetch(url.toString(), { signal });
   if (!res.ok) {
