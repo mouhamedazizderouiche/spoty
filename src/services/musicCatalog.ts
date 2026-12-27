@@ -41,13 +41,10 @@ export async function searchAllCatalogs(
     mergedTracks.push(t);
   };
 
-  // Interleave full-length Audius & Archive tracks with iTunes global/Tunisian catalog
+  // Prioritize full-length tracks (Audius & Internet Archive) first, then iTunes catalog
   const fullTracks = [...audiusTracks, ...archiveTracks];
-  const maxLen = Math.max(fullTracks.length, itunesTracks.length);
-  for (let i = 0; i < maxLen; i++) {
-    if (i < itunesTracks.length) addUnique(itunesTracks[i]);
-    if (i < fullTracks.length) addUnique(fullTracks[i]);
-  }
+  for (const t of fullTracks) addUnique(t);
+  for (const t of itunesTracks) addUnique(t);
 
   const seenArtists = new Set<string>();
   const mergedArtists: Artist[] = [];

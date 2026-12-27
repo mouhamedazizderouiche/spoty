@@ -114,8 +114,10 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
     return () => ctrl.abort();
   }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.isLive]);
 
+  const canLiveSync = Boolean(lyrics?.synced.length && !currentTrack?.isPreview);
+
   const activeLyricIndex = (() => {
-    if (!lyrics?.synced.length) return -1;
+    if (!canLiveSync || !lyrics) return -1;
     let idx = -1;
     for (let i = 0; i < lyrics.synced.length; i++) {
       if (currentTime >= lyrics.synced[i].time) idx = i;
@@ -125,10 +127,10 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
   })();
 
   useEffect(() => {
-    if (subPanel === 'lyrics' && activeLyricRef.current) {
+    if (subPanel === 'lyrics' && canLiveSync && activeLyricRef.current) {
       activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeLyricIndex, subPanel]);
+  }, [activeLyricIndex, canLiveSync, subPanel]);
 
   useEffect(() => {
     if (!currentTrack?.artwork) {
@@ -473,12 +475,12 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                   Lyrics
                 </span>
                 <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-black/30 text-white">
-                  {lyrics?.synced.length ? 'Live Synced' : 'Expand'}
+                  {canLiveSync ? 'Live Synced' : currentTrack.isPreview ? 'Full Lyrics' : 'Expand'}
                 </span>
               </div>
               {lyricsLoading ? (
                 <p className="text-sm font-semibold text-white/70">Searching LRCLIB lyrics...</p>
-              ) : lyrics?.synced.length ? (
+              ) : canLiveSync && lyrics ? (
                 <div className="space-y-1.5">
                   {lyrics.synced
                     .slice(Math.max(0, activeLyricIndex), Math.max(0, activeLyricIndex) + 3)
@@ -493,9 +495,9 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                       </p>
                     ))}
                 </div>
-              ) : lyrics?.plain ? (
+              ) : lyrics?.plain || lyrics?.synced.length ? (
                 <p className="text-[15px] font-bold text-white/90 line-clamp-3 whitespace-pre-line">
-                  {lyrics.plain}
+                  {lyrics.plain || lyrics.synced.map((l) => l.text).join('\n')}
                 </p>
               ) : (
                 <p className="text-sm font-medium text-white/70">
@@ -645,9 +647,14 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
 
             {subPanel === 'lyrics' && (
               <div className="overflow-y-auto mt-3 space-y-3 pr-1">
+                {currentTrack.isPreview && (lyrics?.plain || lyrics?.synced.length) && (
+                  <p className="text-xs text-[#b3b3b3] bg-white/5 rounded-lg px-3 py-2">
+                    30s previews start mid-song, so time-sync is disabled here. Play a full-length Audius, Archive, or imported MP3 track for live line-by-line sync.
+                  </p>
+                )}
                 {lyricsLoading ? (
                   <p className="text-sm text-[#b3b3b3] py-8 text-center">Loading lyrics...</p>
-                ) : lyrics?.synced.length ? (
+                ) : canLiveSync && lyrics ? (
                   lyrics.synced.map((line, idx) => {
                     const isCurrent = idx === activeLyricIndex;
                     return (
@@ -668,9 +675,9 @@ export function NowPlayingSheet({ isOpen, onClose, onNavigate }: NowPlayingSheet
                       </button>
                     );
                   })
-                ) : lyrics?.plain ? (
-                  <p className="text-[16px] font-semibold text-white/85 whitespace-pre-line leading-relaxed">
-                    {lyrics.plain}
+                ) : lyrics?.plain || lyrics?.synced.length ? (
+                  <p className="text-[16px] font-semibold text-white/90 whitespace-pre-line leading-relaxed">
+                    {lyrics.plain || lyrics.synced.map((l) => l.text).join('\n')}
                   </p>
                 ) : (
                   <p className="text-sm text-[#b3b3b3] py-8 text-center">
