@@ -100,7 +100,7 @@ export function SearchView({
   const topTrack = displayedTracks[0];
 
   return (
-    <div className="min-h-full pt-safe animate-view-in">
+    <div className="min-h-full pt-3 md:pt-5 animate-view-in">
       <div className="sticky top-0 z-10 bg-[#121212]/90 backdrop-blur-xl px-4 pt-3 pb-3 space-y-3">
         <h1 className="text-[24px] font-extrabold tracking-tight">Search</h1>
 

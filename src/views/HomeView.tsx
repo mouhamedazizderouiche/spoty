@@ -173,7 +173,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
   const showOfflineSection = offlineMode || pill === 'offline';
 
   return (
-    <div className="min-h-full bg-gradient-to-b from-[#1e3d2a]/70 via-[#121212] to-[#121212] pt-safe animate-view-in">
+    <div className="min-h-full bg-gradient-to-b from-[#1e3d2a]/70 via-[#121212] to-[#121212] pt-3 md:pt-5 animate-view-in">
       {/* Spotify iOS Sticky Top Filter Bar */}
       <div className="sticky top-0 z-10 bg-[#121212]/80 backdrop-blur-xl px-4 pt-3 pb-3 flex items-center gap-2.5 overflow-x-auto no-scrollbar">
         <img

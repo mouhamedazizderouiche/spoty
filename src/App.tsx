@@ -12,7 +12,7 @@ import { LibraryView } from './views/LibraryView';
 import { DetailView } from './views/DetailView';
 
 function SpotyContent() {
-  const { offlineMode, youtubeApiKey, recordPlay, showToast, toast } = useLibrary();
+  const { offlineMode, youtubeApiKey, userCountry, recordPlay, showToast, toast } = useLibrary();
   const [stack, setStack] = useState<ViewRoute[]>([{ kind: 'home' }]);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [nowPlayingPanel, setNowPlayingPanel] = useState<'none' | 'lyrics' | 'queue'>('none');
@@ -42,6 +42,7 @@ function SpotyContent() {
     <PlayerProvider
       offlineMode={offlineMode}
       youtubeApiKey={youtubeApiKey}
+      userCountry={userCountry}
       onTrackPlayed={recordPlay}
       onPlayerError={(msg) => showToast(msg, 'error')}
     >

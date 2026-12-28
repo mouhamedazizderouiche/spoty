@@ -78,7 +78,7 @@ export function LibraryView({ onNavigate }: LibraryViewProps) {
   };
 
   return (
-    <div className="min-h-full pt-safe px-4 space-y-5">
+    <div className="min-h-full pt-3 md:pt-5 px-4 space-y-5">
       {/* Header */}
       <header className="flex items-center justify-between pt-3">
         <div className="flex items-center gap-2.5">

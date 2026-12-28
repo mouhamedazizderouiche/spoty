@@ -13,6 +13,8 @@ import { getDownload } from '../services/offlineDb';
 import { syncMediaSession, updateMediaPositionState } from '../services/mediaSession';
 import {
   loadYouTubeIframeApi,
+  markYouTubeVideoBlocked,
+  searchYouTubeFallbackVideoIds,
   searchYouTubeVideoIds,
   type YTPlayerInstance,
 } from '../services/youtubeApi';
@@ -56,6 +58,7 @@ interface PlayerProviderProps {
   children: React.ReactNode;
   offlineMode?: boolean;
   youtubeApiKey?: string;
+  userCountry?: string;
   onTrackPlayed?: (track: Track) => void;
   onPlayerError?: (msg: string) => void;
 }
@@ -64,6 +67,7 @@ export function PlayerProvider({
   children,
   offlineMode = false,
   youtubeApiKey = '',
+  userCountry = 'TN',
   onTrackPlayed,
   onPlayerError,
 }: PlayerProviderProps) {
@@ -83,8 +87,13 @@ export function PlayerProvider({
   const ytTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ytCandidatesRef = useRef<string[]>([]);
   const ytCandidateIdxRef = useRef(0);
+  const ytFailedIdsRef = useRef<Set<string>>(new Set());
+  const ytTriedFallbackRef = useRef(false);
+  const ytCurrentTrackRef = useRef<Track | null>(null);
   const youtubeApiKeyRef = useRef(youtubeApiKey);
   youtubeApiKeyRef.current = youtubeApiKey;
+  const userCountryRef = useRef(userCountry);
+  userCountryRef.current = userCountry;
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -192,11 +201,21 @@ export function PlayerProvider({
             rel: 0,
             modestbranding: 1,
             enablejsapi: 1,
+            widget_referrer: window.location.href,
             ...(isRawIp ? {} : { origin: window.location.origin }),
           },
           events: {
             onReady: (ev: { target: YTPlayerInstance }) => {
               ytReadyRef.current = true;
+              try {
+                const iframe = ev.target.getIframe?.() || container.querySelector('iframe');
+                if (iframe) {
+                  iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                  iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+                }
+              } catch {
+                // ignore
+              }
               ev.target.setVolume(Math.round(volume * 100));
               ev.target.setPlaybackRate(playbackRate);
               const latest = ytPendingVideoRef.current;
@@ -211,6 +230,13 @@ export function PlayerProvider({
                 setIsLoading(false);
                 const d = ev.target.getDuration();
                 if (d > 0) setDuration(d);
+                const playingId = ytPendingVideoRef.current;
+                if (playingId) {
+                  setActiveYouTubeId(playingId);
+                  setCurrentTrack((prev) =>
+                    prev ? { ...prev, youtubeVideoId: playingId, isPreview: false } : prev
+                  );
+                }
               } else if (ev.data === 2) {
                 setIsPlaying(false);
               } else if (ev.data === 3) {
@@ -225,6 +251,12 @@ export function PlayerProvider({
               }
             },
             onError: (ev: { data: number; target: YTPlayerInstance }) => {
+              const failedId = ytPendingVideoRef.current;
+              if (failedId) {
+                ytFailedIdsRef.current.add(failedId);
+                markYouTubeVideoBlocked(failedId);
+              }
+
               const nextIdx = ytCandidateIdxRef.current + 1;
               if (nextIdx < ytCandidatesRef.current.length) {
                 ytCandidateIdxRef.current = nextIdx;
@@ -236,14 +268,54 @@ export function PlayerProvider({
                 } catch {
                   // Will load on ready
                 }
-              } else {
-                setIsLoading(false);
-                setIsPlaying(false);
-                const msg =
-                  'YouTube blocked embedding this song (Error 150). Try opening via http://localhost:5173 instead of 127.0.0.1.';
-                setError(msg);
-                onPlayerError?.(msg);
+                return;
               }
+
+              // Pass 2 automatic fallback: search alternate lyric/live/acoustic uploads
+              const trackForFallback = ytCurrentTrackRef.current;
+              if (
+                !ytTriedFallbackRef.current &&
+                trackForFallback &&
+                youtubeApiKeyRef.current
+              ) {
+                ytTriedFallbackRef.current = true;
+                setIsLoading(true);
+                const seqAtError = loadSeqRef.current;
+                void searchYouTubeFallbackVideoIds(
+                  trackForFallback.title,
+                  trackForFallback.artist,
+                  youtubeApiKeyRef.current,
+                  ytFailedIdsRef.current,
+                  userCountryRef.current
+                ).then((fallbackRes) => {
+                  if (seqAtError !== loadSeqRef.current) return;
+                  if (fallbackRes.videoIds.length > 0) {
+                    ytCandidatesRef.current = fallbackRes.videoIds;
+                    ytCandidateIdxRef.current = 0;
+                    const firstAlt = fallbackRes.videoIds[0];
+                    ytPendingVideoRef.current = firstAlt;
+                    setActiveYouTubeId(firstAlt);
+                    try {
+                      ev.target.loadVideoById(firstAlt);
+                    } catch {
+                      // Will load on ready
+                    }
+                    return;
+                  }
+                  setIsLoading(false);
+                  setIsPlaying(false);
+                  const msg = `The record label blocked embedding for this song on YouTube (Error ${ev.data}). Try another track or version.`;
+                  setError(msg);
+                  onPlayerError?.(msg);
+                });
+                return;
+              }
+
+              setIsLoading(false);
+              setIsPlaying(false);
+              const msg = `The record label blocked embedding for this song on YouTube (Error ${ev.data}). Try another track or version.`;
+              setError(msg);
+              onPlayerError?.(msg);
             },
           },
         });
@@ -318,9 +390,19 @@ export function PlayerProvider({
           onPlayerError?.(msg);
           return;
         }
-        const searchRes = track.youtubeVideoId
-          ? { videoIds: [track.youtubeVideoId] }
-          : await searchYouTubeVideoIds(track.title, track.artist, youtubeApiKeyRef.current);
+        const knownWorkingId =
+          track.youtubeVideoId && !ytFailedIdsRef.current.has(track.youtubeVideoId)
+            ? track.youtubeVideoId
+            : undefined;
+        const searchRes = knownWorkingId
+          ? { videoIds: [knownWorkingId] }
+          : await searchYouTubeVideoIds(
+              track.title,
+              track.artist,
+              youtubeApiKeyRef.current,
+              undefined,
+              userCountryRef.current
+            );
         if (seq !== loadSeqRef.current) return;
         if (searchRes.videoIds.length === 0) {
           stopYouTube();
@@ -334,18 +416,20 @@ export function PlayerProvider({
           return;
         }
         const vid = searchRes.videoIds[0];
+        ytCurrentTrackRef.current = track;
+        ytTriedFallbackRef.current = false;
         ytCandidatesRef.current = searchRes.videoIds;
         ytCandidateIdxRef.current = 0;
         audio.pause();
         revokeCurrentObjectUrl();
         setIsOfflineSource(false);
         setActiveYouTubeId(vid);
-        setCurrentTrack({ ...track, youtubeVideoId: vid, isPreview: false });
+        setCurrentTrack({ ...track, youtubeVideoId: undefined, isPreview: false });
         setCurrentTime(0);
         setDuration(track.duration || 0);
         try {
           await startYouTubeVideo(vid);
-          onTrackPlayed?.({ ...track, youtubeVideoId: vid, isPreview: false });
+          onTrackPlayed?.({ ...track, isPreview: false });
           return;
         } catch {
           stopYouTube();

@@ -150,6 +150,59 @@ export function AppShell({
 
   return (
     <div className="h-[100dvh] w-full flex flex-col bg-black text-white overflow-hidden">
+      {/* Mobile / iPhone Top Global Bar with Safe-Area Notch Support */}
+      <header className="flex md:hidden shrink-0 bg-black/95 backdrop-blur-md border-b border-white/[0.06] px-3 pb-2.5 pt-safe items-center justify-between gap-2 z-20">
+        <div className="flex items-center gap-2 min-w-0">
+          {canGoBack ? (
+            <button
+              type="button"
+              aria-label="Go back"
+              onClick={onGoBack}
+              className="w-8 h-8 rounded-full bg-[#1f1f1f] flex items-center justify-center text-white shrink-0"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          ) : (
+            <img
+              src="/icons/icon-192.png"
+              alt="Spoty"
+              className="w-7 h-7 rounded-full shrink-0"
+            />
+          )}
+          <span className="text-[15px] font-extrabold tracking-tight text-white truncate">
+            Spoty
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <select
+            aria-label="Select country mobile"
+            value={userCountry}
+            onChange={(e) => setUserCountry(e.target.value)}
+            className="h-8 px-2 rounded-full bg-[#1f1f1f] text-[11px] font-bold text-white border border-white/10 focus:outline-none"
+          >
+            {SUPPORTED_REGIONS.map((r) => (
+              <option key={r.code} value={r.code} className="bg-[#181818] text-white">
+                {r.flag} {r.code}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setYtModalOpen(true)}
+            className={`flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-bold transition ${
+              youtubeApiKey
+                ? 'bg-[#1ed760]/15 text-[#1ed760] border border-[#1ed760]/30'
+                : 'bg-[#1f1f1f] text-white border border-white/10'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>{youtubeApiKey ? 'Full ON' : 'YouTube Key'}</span>
+          </button>
+        </div>
+      </header>
+
       {/* Desktop Top Global Spotify Header (Screenshot 2) */}
       <header className="hidden md:flex h-16 shrink-0 bg-black px-3 items-center justify-between gap-4">
         <div className="flex items-center gap-2">

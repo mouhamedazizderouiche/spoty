@@ -198,7 +198,7 @@ export function DetailView({ route, onBack }: DetailViewProps) {
         style={{
           background: `linear-gradient(180deg, ${headerHex}cc 0%, #101010 100%)`,
         }}
-        className="relative overflow-hidden px-5 pt-safe pb-7"
+        className="relative overflow-hidden px-5 pt-4 md:pt-6 pb-7"
       >
         {/* Full-bleed blurred 4K ambient backdrop derived from cover art */}
         {route.kind !== 'collection' && artwork && (
