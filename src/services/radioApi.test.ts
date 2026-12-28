@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getTunisianRadioStations, searchRadioStations } from './radioApi';
+import {
+  createRadioLogoSvg,
+  getRadioStationsByCountry,
+  getTunisianRadioStations,
+  searchRadioStations,
+} from './radioApi';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe('radioApi', () => {
-  it('returns HTTPS-only Tunisian radio stations as live Track items', async () => {
+  it('returns HTTPS-only Tunisian radio stations merged with curated Tunisian stations', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify([
@@ -32,36 +37,70 @@ describe('radioApi', () => {
     );
 
     const stations = await getTunisianRadioStations();
-    expect(stations).toHaveLength(1);
+    expect(stations.some((s) => s.title === 'Insecure HTTP Station')).toBe(false);
     expect(stations[0]).toMatchObject({
       id: 'radio-st-1',
       title: 'Mosaique FM Tounsi',
       source: 'radio',
       isLive: true,
+      artwork: 'https://radio.mosaiquefm.net/logo.png',
       streamUrl: 'https://radio.mosaiquefm.net/mosatounsi',
     });
+    // Curated stations like Jawhara FM & IFM are included with branded SVG logos
+    const jawhara = stations.find((s) => s.title === 'Jawhara FM');
+    expect(jawhara).toBeDefined();
+    expect(jawhara?.artwork.startsWith('data:image/svg+xml')).toBe(true);
   });
 
-  it('searches global HTTPS radio stations by name or genre', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        JSON.stringify([
-          {
-            stationuuid: 'st-9',
-            name: 'Lo-Fi Beats 24/7',
-            url_resolved: 'https://lofi.example/live.mp3',
-            favicon: '',
-            tags: 'lofi,chill',
-            country: 'France',
-          },
-        ]),
-        { status: 200 }
+  it('generates a branded SVG logo when a station has no HTTPS favicon', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              stationuuid: 'st-9',
+              name: 'Lo-Fi Beats 24/7',
+              url_resolved: 'https://lofi.example/live.mp3',
+              favicon: '',
+              tags: 'lofi,chill',
+              country: 'France',
+            },
+          ]),
+          { status: 200 }
+        )
       )
-    );
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }));
 
     const res = await searchRadioStations('lofi');
     expect(res).toHaveLength(1);
     expect(res[0].title).toBe('Lo-Fi Beats 24/7');
     expect(res[0].isLive).toBe(true);
+    expect(res[0].artwork.startsWith('data:image/svg+xml')).toBe(true);
+    expect(createRadioLogoSvg('IFM Tunisia', 'Tunisian')).toContain('IFM');
+  });
+
+  it('fails over to a backup Radio Browser mirror when the primary mirror errors', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('mirror down', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              stationuuid: 'fr-1',
+              name: 'Skyrock FM',
+              url_resolved: 'https://icecast.skyrock.net/s/natio_mp3_128k',
+              favicon: '',
+              tags: 'rap,hiphop',
+              country: 'France',
+            },
+          ]),
+          { status: 200 }
+        )
+      );
+
+    const res = await getRadioStationsByCountry('FR');
+    expect(res).toHaveLength(1);
+    expect(res[0].title).toBe('Skyrock FM');
+    expect(res[0].artwork.startsWith('data:image/svg+xml')).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { extractDominantColor } from '../utils/colorExtract';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
+import { createRadioLogoSvg } from '../services/radioApi';
 
 interface MiniPlayerProps {
   onOpenNowPlaying: () => void;
@@ -61,8 +62,21 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps) {
       >
         <div className="relative w-11 h-11 rounded-[5px] overflow-hidden shrink-0 shadow-md bg-[#282828]">
           <img
-            src={currentTrack.artwork || FALLBACK_ARTWORK}
+            src={
+              currentTrack.artwork ||
+              (currentTrack.isLive
+                ? createRadioLogoSvg(currentTrack.title, currentTrack.genre)
+                : FALLBACK_ARTWORK)
+            }
             alt={currentTrack.title}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.dataset.fallbackApplied) return;
+              img.dataset.fallbackApplied = '1';
+              img.src = currentTrack.isLive
+                ? createRadioLogoSvg(currentTrack.title, currentTrack.genre)
+                : FALLBACK_ARTWORK;
+            }}
             className="w-full h-full object-cover"
           />
         </div>

@@ -5,7 +5,9 @@ import {
   FolderUp,
   Heart,
   Play,
+  Radio,
   RefreshCw,
+  Search,
   WifiOff,
 } from 'lucide-react';
 import type { Artist, Playlist, Track, ViewRoute } from '../types/music';
@@ -16,7 +18,11 @@ import {
   getUndergroundTracks,
 } from '../services/audiusApi';
 import { getRegionalHighlights } from '../services/itunesApi';
-import { getRadioStationsByCountry, INSTANT_TUNISIAN_STATIONS } from '../services/radioApi';
+import {
+  createRadioLogoSvg,
+  getRadioStationsByCountry,
+  INSTANT_TUNISIAN_STATIONS,
+} from '../services/radioApi';
 import { getRegionProfile } from '../services/regionService';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
@@ -42,6 +48,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
 
   const region = getRegionProfile(userCountry);
   const [pill, setPill] = useState<HomePill>('all');
+  const [radioFilter, setRadioFilter] = useState('');
   const [localRadio, setLocalRadio] = useState<Track[]>(
     userCountry === 'TN' ? INSTANT_TUNISIAN_STATIONS : []
   );
@@ -67,7 +74,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     setError(null);
 
     Promise.allSettled([
-      getRadioStationsByCountry(userCountry, 14, ctrl.signal),
+      getRadioStationsByCountry(userCountry, 60, ctrl.signal),
       getRegionalHighlights(userCountry, ctrl.signal),
       getTrendingTracks(undefined, 15, ctrl.signal),
       getUndergroundTracks(12, ctrl.signal),
@@ -127,13 +134,28 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     },
   ];
 
-  const renderTrackShelf = (title: string, items: Track[], subtitle?: string) => {
+  const renderTrackShelf = (
+    title: string,
+    items: Track[],
+    subtitle?: string,
+    action?: { label: string; onClick: () => void }
+  ) => {
     if (items.length === 0) return null;
     return (
       <section className="space-y-3">
-        <div className="px-4 flex items-baseline justify-between">
-          <h2 className="text-[20px] font-bold tracking-tight text-white">{title}</h2>
-          {subtitle && <span className="text-[11px] font-semibold text-[#b3b3b3]">{subtitle}</span>}
+        <div className="px-4 flex items-baseline justify-between gap-2">
+          <h2 className="text-[20px] font-bold tracking-tight text-white truncate">{title}</h2>
+          {action ? (
+            <button
+              type="button"
+              onClick={action.onClick}
+              className="text-xs font-bold text-[#1ed760] hover:underline shrink-0"
+            >
+              {action.label}
+            </button>
+          ) : (
+            subtitle && <span className="text-[11px] font-semibold text-[#b3b3b3] shrink-0">{subtitle}</span>
+          )}
         </div>
         <div className="flex gap-3.5 overflow-x-auto no-scrollbar px-4 pb-1">
           {items.map((track) => (
@@ -145,9 +167,17 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             >
               <div className="relative aspect-square rounded-[6px] overflow-hidden bg-[#1f1f1f] shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
                 <img
-                  src={track.artwork || FALLBACK_ARTWORK}
+                  src={track.artwork || (track.isLive ? createRadioLogoSvg(track.title, track.genre) : FALLBACK_ARTWORK)}
                   alt={track.title}
                   loading="lazy"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.dataset.fallbackApplied) return;
+                    img.dataset.fallbackApplied = '1';
+                    img.src = track.isLive
+                      ? createRadioLogoSvg(track.title, track.genre)
+                      : FALLBACK_ARTWORK;
+                  }}
                   className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                 />
                 {track.isLive && (
@@ -301,13 +331,102 @@ export function HomeView({ onNavigate }: HomeViewProps) {
               ).slice(0, 10)
             )}
 
-          {(pill === 'all' || pill === 'radio' || pill === 'tunisian') &&
+          {(pill === 'all' || pill === 'tunisian') &&
             localRadio.length > 0 &&
             renderTrackShelf(
               `${region.flag} ${region.name} Live Radio (24/7 Free)`,
-              localRadio,
-              'Full Continuous'
+              localRadio.slice(0, 16),
+              'Full Continuous',
+              localRadio.length > 0
+                ? {
+                    label: `See all (${localRadio.length})`,
+                    onClick: () => setPill('radio'),
+                  }
+                : undefined
             )}
+
+          {pill === 'radio' && (
+            <section className="px-4 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Radio className="w-5 h-5 text-[#1ed760]" />
+                  <h2 className="text-[20px] font-bold tracking-tight text-white">
+                    {region.flag} All {region.name} Radio Stations ({localRadio.length})
+                  </h2>
+                </div>
+                <div className="relative sm:w-64">
+                  <Search className="w-4 h-4 text-[#b3b3b3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={radioFilter}
+                    onChange={(e) => setRadioFilter(e.target.value)}
+                    placeholder={`Filter ${region.name} stations...`}
+                    className="w-full pl-9 pr-3 py-2 rounded-full bg-[#1f1f1f] text-xs text-white placeholder:text-[#b3b3b3] border border-white/10 focus:border-[#1ed760] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const q = radioFilter.trim().toLowerCase();
+                const filtered = q
+                  ? localRadio.filter(
+                      (s) =>
+                        s.title.toLowerCase().includes(q) ||
+                        s.artist.toLowerCase().includes(q) ||
+                        (s.genre || '').toLowerCase().includes(q)
+                    )
+                  : localRadio;
+                if (filtered.length === 0) {
+                  return (
+                    <p className="text-sm text-[#b3b3b3] py-6 text-center">
+                      No stations match &ldquo;{radioFilter}&rdquo;. Use Search to find worldwide stations.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+                    {filtered.map((station) => (
+                      <button
+                        key={station.id}
+                        type="button"
+                        onClick={() => void playTrack(station, filtered)}
+                        className="group text-left space-y-2 rounded-[8px] p-2 bg-white/[0.03] hover:bg-[#1f1f1f] border border-white/[0.05] active:scale-[0.97] transition duration-200 focus:outline-none"
+                      >
+                        <div className="relative aspect-square rounded-[6px] overflow-hidden bg-[#181818] shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+                          <img
+                            src={station.artwork || createRadioLogoSvg(station.title, station.genre)}
+                            alt={station.title}
+                            loading="lazy"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (img.dataset.fallbackApplied) return;
+                              img.dataset.fallbackApplied = '1';
+                              img.src = createRadioLogoSvg(station.title, station.genre);
+                            }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                          />
+                          <span className="absolute top-2 left-2 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-red-600 text-white shadow">
+                            LIVE
+                          </span>
+                          <div className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[#1ed760] text-black flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200">
+                            <Play className="w-4 h-4 fill-black ml-0.5" />
+                          </div>
+                        </div>
+                        <div className="px-0.5">
+                          <p className="text-[13.5px] font-semibold text-white truncate">
+                            {station.title}
+                          </p>
+                          <p className="text-[11.5px] text-[#b3b3b3] truncate">
+                            {station.genre || 'Live FM'}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+            </section>
+          )}
 
           {(pill === 'all' || pill === 'tunisian') && localTracks.length > 0 && (
             <>

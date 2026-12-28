@@ -27,6 +27,7 @@ import { useLibrary } from '../context/LibraryContext';
 import { extractColorPalette, type AmbientPalette } from '../utils/colorExtract';
 import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
+import { createRadioLogoSvg } from '../services/radioApi';
 import { fetchTrackLyrics, type TrackLyrics } from '../services/lyricsApi';
 import { fetchTrackCredits } from '../services/musicBrainzApi';
 import { AmbientCanvas } from './AmbientCanvas';
@@ -314,8 +315,21 @@ export function NowPlayingSheet({
               <div className="pointer-events-none absolute inset-0 rounded-full bg-[conic-gradient(from_45deg,transparent_0deg,rgba(255,255,255,0.12)_35deg,transparent_75deg,transparent_180deg,rgba(255,255,255,0.09)_215deg,transparent_255deg)]" />
               <div className="relative w-[60%] h-[60%] rounded-full overflow-hidden ring-2 ring-black shadow-2xl">
                 <img
-                  src={currentTrack.artwork || FALLBACK_ARTWORK}
+                  src={
+                    currentTrack.artwork ||
+                    (currentTrack.isLive
+                      ? createRadioLogoSvg(currentTrack.title, currentTrack.genre)
+                      : FALLBACK_ARTWORK)
+                  }
                   alt={currentTrack.title}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.dataset.fallbackApplied) return;
+                    img.dataset.fallbackApplied = '1';
+                    img.src = currentTrack.isLive
+                      ? createRadioLogoSvg(currentTrack.title, currentTrack.genre)
+                      : FALLBACK_ARTWORK;
+                  }}
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 m-auto w-5 h-5 rounded-full bg-[#0a0a0a] ring-2 ring-white/30" />
@@ -330,8 +344,21 @@ export function NowPlayingSheet({
               }`}
             >
               <img
-                src={currentTrack.artwork || FALLBACK_ARTWORK}
+                src={
+                  currentTrack.artwork ||
+                  (currentTrack.isLive
+                    ? createRadioLogoSvg(currentTrack.title, currentTrack.genre)
+                    : FALLBACK_ARTWORK)
+                }
                 alt={currentTrack.title}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.fallbackApplied) return;
+                  img.dataset.fallbackApplied = '1';
+                  img.src = currentTrack.isLive
+                    ? createRadioLogoSvg(currentTrack.title, currentTrack.genre)
+                    : FALLBACK_ARTWORK;
+                }}
                 className="w-full h-full object-cover"
               />
             </div>

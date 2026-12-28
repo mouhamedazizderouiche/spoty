@@ -14,6 +14,7 @@ import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { formatDuration } from '../utils/format';
 import { FALLBACK_ARTWORK } from '../services/audiusApi';
+import { createRadioLogoSvg } from '../services/radioApi';
 
 interface TrackRowProps {
   track: Track;
@@ -82,9 +83,17 @@ export function TrackRow({
 
         <div className="relative w-12 h-12 rounded-[5px] overflow-hidden bg-[#242424] shrink-0 shadow-sm">
           <img
-            src={track.artwork || FALLBACK_ARTWORK}
+            src={track.artwork || (track.isLive ? createRadioLogoSvg(track.title, track.genre) : FALLBACK_ARTWORK)}
             alt={track.title}
             loading="lazy"
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.dataset.fallbackApplied) return;
+              img.dataset.fallbackApplied = '1';
+              img.src = track.isLive
+                ? createRadioLogoSvg(track.title, track.genre)
+                : FALLBACK_ARTWORK;
+            }}
             className="w-full h-full object-cover"
           />
           {!showIndex && isActive && isPlaying && (
