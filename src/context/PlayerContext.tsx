@@ -19,6 +19,18 @@ import {
   type YTPlayerInstance,
 } from '../services/youtubeApi';
 
+interface NativeYouTubeBridge {
+  postMessage: (msg: Record<string, unknown>) => void;
+}
+
+function getNativeYouTubeBridge(): NativeYouTubeBridge | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    webkit?: { messageHandlers?: { spotyYouTube?: NativeYouTubeBridge } };
+  };
+  return w.webkit?.messageHandlers?.spotyYouTube ?? null;
+}
+
 interface PlayerContextValue {
   currentTrack: Track | null;
   isPlaying: boolean;
@@ -50,6 +62,7 @@ interface PlayerContextValue {
   setPlaybackRate: (rate: number) => void;
   setSleepTimer: (opt: SleepTimerOption) => void;
   mountYouTubeContainer: (el: HTMLDivElement | null) => void;
+  setYouTubeOverlayObscured: (obscured: boolean) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -90,10 +103,14 @@ export function PlayerProvider({
   const ytFailedIdsRef = useRef<Set<string>>(new Set());
   const ytTriedFallbackRef = useRef(false);
   const ytCurrentTrackRef = useRef<Track | null>(null);
+  const ytObscuredCountRef = useRef(0);
+  const [ytObscured, setYtObscured] = useState(false);
   const youtubeApiKeyRef = useRef(youtubeApiKey);
   youtubeApiKeyRef.current = youtubeApiKey;
   const userCountryRef = useRef(userCountry);
   userCountryRef.current = userCountry;
+  const volumeRef = useRef(1);
+  const playbackRateRef = useRef(1);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -104,9 +121,11 @@ export function PlayerProvider({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(1);
+  volumeRef.current = volume;
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('off');
   const [playbackRate, setPlaybackRateState] = useState(1);
+  playbackRateRef.current = playbackRate;
   const [sleepTimer, setSleepTimerState] = useState<SleepTimerOption>(null);
   const [queue, setQueue] = useState<Track[]>([]);
   const [queueIndex, setQueueIndex] = useState(-1);
@@ -132,10 +151,56 @@ export function PlayerProvider({
     }
   }, []);
 
+  const syncNativeYouTubeFrame = useCallback(
+    (forceVisible?: boolean) => {
+      const bridge = getNativeYouTubeBridge();
+      if (!bridge) return;
+      const shouldShow =
+        typeof forceVisible === 'boolean'
+          ? forceVisible
+          : Boolean(ytPendingVideoRef.current) && ytObscuredCountRef.current <= 0;
+      const container = ytContainerRef.current;
+      if (!shouldShow || !container) {
+        bridge.postMessage({ action: 'frame', visible: false, x: 0, y: 0, width: 0, height: 0 });
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      bridge.postMessage({
+        action: 'frame',
+        visible: rect.width >= 40 && rect.height >= 40,
+        x: Math.round(rect.left),
+        y: Math.round(rect.top),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      });
+    },
+    []
+  );
+
+  const setYouTubeOverlayObscured = useCallback(
+    (obscured: boolean) => {
+      ytObscuredCountRef.current = Math.max(0, ytObscuredCountRef.current + (obscured ? 1 : -1));
+      const nowObscured = ytObscuredCountRef.current > 0;
+      setYtObscured(nowObscured);
+      if (nowObscured) {
+        syncNativeYouTubeFrame(false);
+      } else {
+        setTimeout(() => syncNativeYouTubeFrame(), 60);
+      }
+    },
+    [syncNativeYouTubeFrame]
+  );
+
   const stopYouTube = useCallback(() => {
     if (ytTimerRef.current) {
       clearInterval(ytTimerRef.current);
       ytTimerRef.current = null;
+    }
+    ytPendingVideoRef.current = null;
+    const bridge = getNativeYouTubeBridge();
+    if (bridge) {
+      bridge.postMessage({ action: 'stop' });
+      bridge.postMessage({ action: 'frame', visible: false, x: 0, y: 0, width: 0, height: 0 });
     }
     try {
       ytPlayerRef.current?.stopVideo();
@@ -147,8 +212,91 @@ export function PlayerProvider({
 
   const nextRef = useRef<() => Promise<void>>(async () => {});
 
+  const handleYouTubeError = useCallback(
+    (errorCode: number, loadCandidate: (vid: string) => void) => {
+      const failedId = ytPendingVideoRef.current;
+      if (failedId) {
+        ytFailedIdsRef.current.add(failedId);
+        markYouTubeVideoBlocked(failedId);
+      }
+
+      const nextIdx = ytCandidateIdxRef.current + 1;
+      if (nextIdx < ytCandidatesRef.current.length) {
+        ytCandidateIdxRef.current = nextIdx;
+        const fallbackId = ytCandidatesRef.current[nextIdx];
+        ytPendingVideoRef.current = fallbackId;
+        setActiveYouTubeId(fallbackId);
+        try {
+          loadCandidate(fallbackId);
+        } catch {
+          // Will load on ready
+        }
+        return;
+      }
+
+      const trackForFallback = ytCurrentTrackRef.current;
+      if (!ytTriedFallbackRef.current && trackForFallback && youtubeApiKeyRef.current) {
+        ytTriedFallbackRef.current = true;
+        setIsLoading(true);
+        const seqAtError = loadSeqRef.current;
+        void searchYouTubeFallbackVideoIds(
+          trackForFallback.title,
+          trackForFallback.artist,
+          youtubeApiKeyRef.current,
+          ytFailedIdsRef.current,
+          userCountryRef.current
+        ).then((fallbackRes) => {
+          if (seqAtError !== loadSeqRef.current) return;
+          if (fallbackRes.videoIds.length > 0) {
+            ytCandidatesRef.current = fallbackRes.videoIds;
+            ytCandidateIdxRef.current = 0;
+            const firstAlt = fallbackRes.videoIds[0];
+            ytPendingVideoRef.current = firstAlt;
+            setActiveYouTubeId(firstAlt);
+            try {
+              loadCandidate(firstAlt);
+            } catch {
+              // Will load on ready
+            }
+            return;
+          }
+          setIsLoading(false);
+          setIsPlaying(false);
+          const msg = `The record label blocked embedding for this song on YouTube (Error ${errorCode}). Try another track or version.`;
+          setError(msg);
+          onPlayerError?.(msg);
+        });
+        return;
+      }
+
+      setIsLoading(false);
+      setIsPlaying(false);
+      const msg = `The record label blocked embedding for this song on YouTube (Error ${errorCode}). Try another track or version.`;
+      setError(msg);
+      onPlayerError?.(msg);
+    },
+    [onPlayerError]
+  );
+
   const startYouTubeVideo = useCallback(
     async (videoId: string) => {
+      ytPendingVideoRef.current = videoId;
+
+      // Native iOS WKWebView path (uses official https://com.spoty.music baseURL Referer)
+      const bridge = getNativeYouTubeBridge();
+      if (bridge) {
+        await new Promise((r) => setTimeout(r, 80));
+        syncNativeYouTubeFrame();
+        bridge.postMessage({
+          action: 'load',
+          videoId,
+          volume: Math.round(volumeRef.current * 100),
+          rate: playbackRateRef.current,
+        });
+        setTimeout(() => syncNativeYouTubeFrame(), 180);
+        return;
+      }
+
       await loadYouTubeIframeApi();
       // Let React paint the docked video container with real dimensions before YT.Player mounts
       await new Promise((r) => setTimeout(r, 80));
@@ -163,8 +311,6 @@ export function PlayerProvider({
           ) => YTPlayerInstance;
         };
       };
-
-      ytPendingVideoRef.current = videoId;
 
       if (
         ytPlayerRef.current &&
@@ -251,71 +397,7 @@ export function PlayerProvider({
               }
             },
             onError: (ev: { data: number; target: YTPlayerInstance }) => {
-              const failedId = ytPendingVideoRef.current;
-              if (failedId) {
-                ytFailedIdsRef.current.add(failedId);
-                markYouTubeVideoBlocked(failedId);
-              }
-
-              const nextIdx = ytCandidateIdxRef.current + 1;
-              if (nextIdx < ytCandidatesRef.current.length) {
-                ytCandidateIdxRef.current = nextIdx;
-                const fallbackId = ytCandidatesRef.current[nextIdx];
-                ytPendingVideoRef.current = fallbackId;
-                setActiveYouTubeId(fallbackId);
-                try {
-                  ev.target.loadVideoById(fallbackId);
-                } catch {
-                  // Will load on ready
-                }
-                return;
-              }
-
-              // Pass 2 automatic fallback: search alternate lyric/live/acoustic uploads
-              const trackForFallback = ytCurrentTrackRef.current;
-              if (
-                !ytTriedFallbackRef.current &&
-                trackForFallback &&
-                youtubeApiKeyRef.current
-              ) {
-                ytTriedFallbackRef.current = true;
-                setIsLoading(true);
-                const seqAtError = loadSeqRef.current;
-                void searchYouTubeFallbackVideoIds(
-                  trackForFallback.title,
-                  trackForFallback.artist,
-                  youtubeApiKeyRef.current,
-                  ytFailedIdsRef.current,
-                  userCountryRef.current
-                ).then((fallbackRes) => {
-                  if (seqAtError !== loadSeqRef.current) return;
-                  if (fallbackRes.videoIds.length > 0) {
-                    ytCandidatesRef.current = fallbackRes.videoIds;
-                    ytCandidateIdxRef.current = 0;
-                    const firstAlt = fallbackRes.videoIds[0];
-                    ytPendingVideoRef.current = firstAlt;
-                    setActiveYouTubeId(firstAlt);
-                    try {
-                      ev.target.loadVideoById(firstAlt);
-                    } catch {
-                      // Will load on ready
-                    }
-                    return;
-                  }
-                  setIsLoading(false);
-                  setIsPlaying(false);
-                  const msg = `The record label blocked embedding for this song on YouTube (Error ${ev.data}). Try another track or version.`;
-                  setError(msg);
-                  onPlayerError?.(msg);
-                });
-                return;
-              }
-
-              setIsLoading(false);
-              setIsPlaying(false);
-              const msg = `The record label blocked embedding for this song on YouTube (Error ${ev.data}). Try another track or version.`;
-              setError(msg);
-              onPlayerError?.(msg);
+              handleYouTubeError(ev.data, (nextVid) => ev.target.loadVideoById(nextVid));
             },
           },
         });
@@ -335,8 +417,90 @@ export function PlayerProvider({
         }
       }, 300);
     },
-    [onPlayerError, playbackRate, volume]
+    [handleYouTubeError, playbackRate, syncNativeYouTubeFrame, volume]
   );
+
+  // Listen to native iOS WKWebView YouTube player events & keep its overlay frame synced
+  useEffect(() => {
+    const bridge = getNativeYouTubeBridge();
+    if (!bridge) return;
+
+    const onNativeEvent = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (!detail || typeof detail.type !== 'string') return;
+      if (detail.type === 'ready') {
+        ytReadyRef.current = true;
+      } else if (detail.type === 'stateChange') {
+        const state = Number(detail.state);
+        const dur = Number(detail.duration);
+        if (state === 1) {
+          setIsPlaying(true);
+          setIsLoading(false);
+          if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+          const playingId = ytPendingVideoRef.current;
+          if (playingId) {
+            setActiveYouTubeId(playingId);
+            setCurrentTrack((prev) =>
+              prev ? { ...prev, youtubeVideoId: playingId, isPreview: false } : prev
+            );
+          }
+        } else if (state === 2) {
+          setIsPlaying(false);
+        } else if (state === 3) {
+          setIsLoading(true);
+        } else if (state === 0) {
+          if (sleepTimerRef.current === 'end') {
+            setSleepTimerState(null);
+            setIsPlaying(false);
+          } else {
+            void nextRef.current();
+          }
+        }
+      } else if (detail.type === 'time') {
+        const t = Number(detail.currentTime);
+        const d = Number(detail.duration);
+        if (Number.isFinite(t)) setCurrentTime(t);
+        if (Number.isFinite(d) && d > 0) setDuration(d);
+      } else if (detail.type === 'error') {
+        const code = Number(detail.code) || 150;
+        handleYouTubeError(code, (nextVid) => {
+          bridge.postMessage({
+            action: 'load',
+            videoId: nextVid,
+            volume: Math.round(volumeRef.current * 100),
+            rate: playbackRateRef.current,
+          });
+        });
+      }
+    };
+
+    window.addEventListener('spoty-yt-event', onNativeEvent);
+    return () => window.removeEventListener('spoty-yt-event', onNativeEvent);
+  }, [handleYouTubeError]);
+
+  useEffect(() => {
+    if (!getNativeYouTubeBridge()) return;
+    if (!activeYouTubeId || ytObscured) {
+      syncNativeYouTubeFrame(false);
+      return;
+    }
+    const update = () => syncNativeYouTubeFrame(true);
+    update();
+    const t1 = setTimeout(update, 100);
+    const t2 = setTimeout(update, 320);
+    window.addEventListener('resize', update);
+    const ro =
+      typeof ResizeObserver !== 'undefined' && ytContainerRef.current
+        ? new ResizeObserver(update)
+        : null;
+    if (ro && ytContainerRef.current) ro.observe(ytContainerRef.current);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      window.removeEventListener('resize', update);
+      ro?.disconnect();
+    };
+  }, [activeYouTubeId, syncNativeYouTubeFrame, ytObscured]);
 
   const mountYouTubeContainer = useCallback((el: HTMLDivElement | null) => {
     if (el !== ytContainerRef.current) {
@@ -523,15 +687,23 @@ export function PlayerProvider({
 
   const togglePlay = useCallback(async () => {
     if (!currentTrack) return;
-    if (activeYouTubeId && ytPlayerRef.current) {
-      if (isPlaying) {
-        ytPlayerRef.current.pauseVideo();
-        setIsPlaying(false);
-      } else {
-        ytPlayerRef.current.playVideo();
-        setIsPlaying(true);
+    if (activeYouTubeId) {
+      const bridge = getNativeYouTubeBridge();
+      if (bridge) {
+        bridge.postMessage({ action: isPlaying ? 'pause' : 'play' });
+        setIsPlaying(!isPlaying);
+        return;
       }
-      return;
+      if (ytPlayerRef.current) {
+        if (isPlaying) {
+          ytPlayerRef.current.pauseVideo();
+          setIsPlaying(false);
+        } else {
+          ytPlayerRef.current.playVideo();
+          setIsPlaying(true);
+        }
+        return;
+      }
     }
     const audio = audioRef.current;
     if (!audio) return;
@@ -553,11 +725,26 @@ export function PlayerProvider({
     const list = queueRef.current;
     if (list.length === 0) return;
 
-    if (repeatRef.current === 'one' && audioRef.current) {
-      audioRef.current.currentTime = 0;
-      await audioRef.current.play().catch(() => {});
-      setIsPlaying(true);
-      return;
+    if (repeatRef.current === 'one') {
+      if (ytPendingVideoRef.current) {
+        const bridge = getNativeYouTubeBridge();
+        if (bridge) {
+          bridge.postMessage({ action: 'seek', seconds: 0 });
+          bridge.postMessage({ action: 'play' });
+        } else {
+          ytPlayerRef.current?.seekTo(0, true);
+          ytPlayerRef.current?.playVideo();
+        }
+        setCurrentTime(0);
+        setIsPlaying(true);
+        return;
+      }
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+        await audioRef.current.play().catch(() => {});
+        setIsPlaying(true);
+        return;
+      }
     }
 
     let nextIdx: number;
@@ -600,10 +787,19 @@ export function PlayerProvider({
   }, [loadAndPlay]);
 
   const seek = useCallback((time: number) => {
-    if (activeYouTubeId && ytPlayerRef.current) {
-      ytPlayerRef.current.seekTo(Math.max(0, time), true);
-      setCurrentTime(Math.max(0, time));
-      return;
+    if (activeYouTubeId) {
+      const target = Math.max(0, time);
+      const bridge = getNativeYouTubeBridge();
+      if (bridge) {
+        bridge.postMessage({ action: 'seek', seconds: target });
+        setCurrentTime(target);
+        return;
+      }
+      if (ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo(target, true);
+        setCurrentTime(target);
+        return;
+      }
     }
     const audio = audioRef.current;
     if (!audio) return;
@@ -617,6 +813,10 @@ export function PlayerProvider({
     setVolumeState(clamped);
     if (audioRef.current) {
       audioRef.current.volume = clamped;
+    }
+    const bridge = getNativeYouTubeBridge();
+    if (bridge) {
+      bridge.postMessage({ action: 'volume', volume: Math.round(clamped * 100) });
     }
     if (ytPlayerRef.current) {
       try {
@@ -664,6 +864,17 @@ export function PlayerProvider({
     if (audioRef.current) {
       audioRef.current.playbackRate = rate;
     }
+    const bridge = getNativeYouTubeBridge();
+    if (bridge) {
+      bridge.postMessage({ action: 'rate', rate });
+    }
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setPlaybackRate(rate);
+      } catch {
+        // ignore
+      }
+    }
   }, []);
 
   const setSleepTimer = useCallback((opt: SleepTimerOption) => {
@@ -675,6 +886,12 @@ export function PlayerProvider({
     if (typeof opt === 'number') {
       sleepTimeoutRef.current = setTimeout(() => {
         audioRef.current?.pause();
+        getNativeYouTubeBridge()?.postMessage({ action: 'pause' });
+        try {
+          ytPlayerRef.current?.pauseVideo();
+        } catch {
+          // ignore
+        }
         setIsPlaying(false);
         setSleepTimerState(null);
       }, opt * 60 * 1000);
@@ -790,6 +1007,7 @@ export function PlayerProvider({
         setPlaybackRate,
         setSleepTimer,
         mountYouTubeContainer,
+        setYouTubeOverlayObscured,
       }}
     >
       {children}

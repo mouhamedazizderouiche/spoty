@@ -47,6 +47,7 @@ function mockContexts(offlineMode: boolean) {
     setPlaybackRate: vi.fn(),
     setSleepTimer: vi.fn(),
     mountYouTubeContainer: vi.fn(),
+    setYouTubeOverlayObscured: vi.fn(),
   });
 
   vi.spyOn(LibraryCtx, 'useLibrary').mockReturnValue({

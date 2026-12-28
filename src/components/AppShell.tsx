@@ -98,6 +98,7 @@ export function AppShell({
     cycleRepeat,
     playTrack,
     mountYouTubeContainer,
+    setYouTubeOverlayObscured,
   } = usePlayer();
 
   const [libChip, setLibChip] = useState<'all' | 'playlists' | 'downloads' | 'artists'>('all');
@@ -113,6 +114,12 @@ export function AppShell({
   useEffect(() => {
     setYtKeyDraft(youtubeApiKey);
   }, [youtubeApiKey]);
+
+  useEffect(() => {
+    if (!ytModalOpen) return;
+    setYouTubeOverlayObscured?.(true);
+    return () => setYouTubeOverlayObscured?.(false);
+  }, [ytModalOpen, setYouTubeOverlayObscured]);
 
   useEffect(() => {
     if (!currentTrack?.artwork) return;

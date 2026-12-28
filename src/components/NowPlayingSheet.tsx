@@ -82,6 +82,7 @@ export function NowPlayingSheet({
     clearQueue,
     setPlaybackRate,
     setSleepTimer,
+    setYouTubeOverlayObscured,
   } = usePlayer();
 
   const {
@@ -108,6 +109,12 @@ export function NowPlayingSheet({
   const touchStartYRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setYouTubeOverlayObscured?.(true);
+    return () => setYouTubeOverlayObscured?.(false);
+  }, [isOpen, setYouTubeOverlayObscured]);
 
   useEffect(() => {
     if (isOpen) {

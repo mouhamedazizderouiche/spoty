@@ -52,6 +52,7 @@ describe('NowPlayingSheet', () => {
       setPlaybackRate: vi.fn(),
       setSleepTimer,
       mountYouTubeContainer: vi.fn(),
+      setYouTubeOverlayObscured: vi.fn(),
     });
 
     vi.spyOn(LibraryCtx, 'useLibrary').mockReturnValue({
