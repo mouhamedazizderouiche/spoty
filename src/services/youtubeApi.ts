@@ -271,10 +271,11 @@ function scoreCandidateMatch(
 
   if (artistMatch.inChannel) {
     // Channel IS the artist (e.g. "Young Rz", "Young Rz - Topic", "YoungRz", "ArtistVEVO")
-    score += 250;
+    // In Pass 2 fallback (when official channel already threw Error 150), give alternate lyric/live
+    // uploads a fair chance to rescue playback instead of re-picking blocked label channels.
+    score += allowLiveOrAcoustic ? 80 : 250;
   } else {
-    // Uploaded by another random user channel — only keep as last-resort fallback behind official channel
-    score -= 100;
+    score += allowLiveOrAcoustic ? 40 : -100;
     if (artistMatch.inTitle) score += 30;
   }
 

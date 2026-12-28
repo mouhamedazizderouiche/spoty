@@ -7,7 +7,7 @@ import React, {
   useState,
 } from 'react';
 import type { RepeatMode, SleepTimerOption, Track } from '../types/music';
-import { getStreamUrl } from '../services/audiusApi';
+import { getStreamUrl, searchCatalog as searchAudiusCatalog } from '../services/audiusApi';
 import { resolveArchiveStreamUrl } from '../services/archiveApi';
 import { getDownload } from '../services/offlineDb';
 import { syncMediaSession, updateMediaPositionState } from '../services/mediaSession';
@@ -262,22 +262,68 @@ export function PlayerProvider({
             }
             return;
           }
-          setIsLoading(false);
-          setIsPlaying(false);
-          const msg = `The record label blocked embedding for this song on YouTube (Error ${errorCode}). Try another track or version.`;
-          setError(msg);
-          onPlayerError?.(msg);
+          // Pass 3 zero-Error-150 rescue: check Audius for an exact full-length audio match
+          void searchAudiusCatalog(`${trackForFallback.artist} ${trackForFallback.title}`)
+            .then(({ tracks: audiusHits }) => {
+              if (seqAtError !== loadSeqRef.current) return;
+              const reqTitle = trackForFallback.title.toLowerCase().trim();
+              const reqArtist = trackForFallback.artist.toLowerCase().trim();
+              const exactHit = audiusHits.find((t: Track) => {
+                const tl = t.title.toLowerCase();
+                const al = t.artist.toLowerCase();
+                return (
+                  (tl.includes(reqTitle) || reqTitle.includes(tl)) &&
+                  (al.includes(reqArtist) || reqArtist.includes(al))
+                );
+              });
+              const audio = audioRef.current;
+              if (exactHit && audio) {
+                stopYouTube();
+                audio.preload = 'metadata';
+                audio.src = exactHit.streamUrl || getStreamUrl(exactHit.id);
+                audio.playbackRate = playbackRateRef.current;
+                audio.volume = volumeRef.current;
+                setCurrentTrack({ ...trackForFallback, streamUrl: audio.src, isPreview: false });
+                setDuration(exactHit.duration || trackForFallback.duration || 0);
+                void audio
+                  .play()
+                  .then(() => {
+                    if (seqAtError !== loadSeqRef.current) return;
+                    setIsPlaying(true);
+                    setIsLoading(false);
+                  })
+                  .catch(() => {
+                    if (seqAtError !== loadSeqRef.current) return;
+                    setIsLoading(false);
+                    setIsPlaying(false);
+                  });
+                return;
+              }
+              setIsLoading(false);
+              setIsPlaying(false);
+              const msg = `The record label blocked embedding for this song on YouTube (Error ${errorCode}). Try another song or install the iPhone app build.`;
+              setError(msg);
+              onPlayerError?.(msg);
+            })
+            .catch(() => {
+              if (seqAtError !== loadSeqRef.current) return;
+              setIsLoading(false);
+              setIsPlaying(false);
+              const msg = `The record label blocked embedding for this song on YouTube (Error ${errorCode}). Try another song or install the iPhone app build.`;
+              setError(msg);
+              onPlayerError?.(msg);
+            });
         });
         return;
       }
 
       setIsLoading(false);
       setIsPlaying(false);
-      const msg = `The record label blocked embedding for this song on YouTube (Error ${errorCode}). Try another track or version.`;
+      const msg = `The record label blocked embedding for this song on YouTube (Error ${errorCode}). Try another song or install the iPhone app build.`;
       setError(msg);
       onPlayerError?.(msg);
     },
-    [onPlayerError]
+    [onPlayerError, stopYouTube]
   );
 
   const startYouTubeVideo = useCallback(

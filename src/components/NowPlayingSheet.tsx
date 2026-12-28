@@ -106,6 +106,8 @@ export function NowPlayingSheet({
   const [lyricsOffset, setLyricsOffset] = useState(0);
   const [credits, setCredits] = useState<TrackCreditsInfo | null>(null);
   const [dragY, setDragY] = useState(0);
+  const [artDragX, setArtDragX] = useState(0);
+  const artSwipeRef = useRef<{ x: number; y: number } | null>(null);
   const touchStartYRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -304,8 +306,41 @@ export function NowPlayingSheet({
           </div>
         </header>
 
-        {/* Breathing 4K Album Art OR 2D Spinning Vinyl Disc with Ambient Halo */}
-        <div className="my-6 flex items-center justify-center relative">
+        {/* Breathing 4K Album Art OR 2D Spinning Vinyl Disc with Dynamic Left/Right Track Swipe */}
+        <div
+          className="my-6 flex items-center justify-center relative touch-pan-y"
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            artSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          }}
+          onTouchMove={(e) => {
+            const st = artSwipeRef.current;
+            if (!st || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - st.x;
+            const dy = Math.abs(e.touches[0].clientY - st.y);
+            if (Math.abs(dx) > 14 && Math.abs(dx) > dy * 1.2) {
+              setArtDragX(Math.max(-110, Math.min(110, dx)));
+            }
+          }}
+          onTouchEnd={() => {
+            const finalX = artDragX;
+            artSwipeRef.current = null;
+            setArtDragX(0);
+            if (finalX <= -60) {
+              void next();
+            } else if (finalX >= 60) {
+              void prev();
+            }
+          }}
+          onTouchCancel={() => {
+            artSwipeRef.current = null;
+            setArtDragX(0);
+          }}
+          style={{
+            transform: artDragX !== 0 ? `translate3d(${artDragX * 0.6}px, 0, 0)` : undefined,
+            transition: artDragX !== 0 ? 'none' : 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)',
+          }}
+        >
           <div
             style={{ backgroundColor: palette.glow }}
             className={`absolute w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] rounded-full blur-[80px] pointer-events-none transition-all duration-700 ${

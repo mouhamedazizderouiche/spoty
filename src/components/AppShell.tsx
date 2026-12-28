@@ -105,6 +105,8 @@ export function AppShell({
   const [ytModalOpen, setYtModalOpen] = useState(false);
   const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
   const [credits, setCredits] = useState<TrackCreditsInfo | null>(null);
+  const [swipeBackX, setSwipeBackX] = useState(0);
+  const swipeStartRef = React.useRef<{ x: number; y: number; active: boolean } | null>(null);
   const [palette, setPalette] = useState<AmbientPalette>({
     primary: '#1d4d2f',
     secondary: '#122938',
@@ -469,8 +471,67 @@ export function AppShell({
           </div>
         </aside>
 
-        {/* Center Main Scrollable Panel with Subtle Live Ambient Aura */}
-        <main className="flex-1 min-w-0 overflow-y-auto bg-[#101010] md:rounded-[10px] md:border md:border-white/[0.05] relative">
+        {/* Center Main Scrollable Panel with Subtle Live Ambient Aura & Dynamic iOS Edge-Swipe Back */}
+        <main
+          className="flex-1 min-w-0 overflow-y-auto bg-[#101010] md:rounded-[10px] md:border md:border-white/[0.05] relative"
+          onTouchStart={(e) => {
+            if (!canGoBack || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            // Generous iPhone left-edge gesture zone (56px) so it never collides with horizontal carousels
+            if (t.clientX <= 56) {
+              swipeStartRef.current = { x: t.clientX, y: t.clientY, active: true };
+            } else {
+              swipeStartRef.current = null;
+            }
+          }}
+          onTouchMove={(e) => {
+            const st = swipeStartRef.current;
+            if (!st?.active || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            const dx = t.clientX - st.x;
+            const dy = Math.abs(t.clientY - st.y);
+            if (dy > 40 && dx < 30) {
+              swipeStartRef.current = null;
+              setSwipeBackX(0);
+              return;
+            }
+            if (dx > 8) {
+              setSwipeBackX(Math.min(110, dx));
+            }
+          }}
+          onTouchEnd={() => {
+            const st = swipeStartRef.current;
+            swipeStartRef.current = null;
+            if (st?.active && swipeBackX >= 68 && canGoBack) {
+              setSwipeBackX(0);
+              onGoBack();
+            } else {
+              setSwipeBackX(0);
+            }
+          }}
+          onTouchCancel={() => {
+            swipeStartRef.current = null;
+            setSwipeBackX(0);
+          }}
+        >
+          {/* Dynamic Floating Edge-Swipe Back Indicator Pill */}
+          {swipeBackX > 6 && (
+            <div
+              style={{
+                transform: `translate3d(${Math.min(swipeBackX - 24, 52)}px, -50%, 0) scale(${
+                  swipeBackX >= 68 ? 1.08 : 0.92
+                })`,
+                opacity: Math.min(1, swipeBackX / 55),
+              }}
+              className={`fixed left-2 top-1/2 z-50 w-11 h-11 rounded-full flex items-center justify-center shadow-2xl pointer-events-none transition-colors ${
+                swipeBackX >= 68
+                  ? 'bg-[#1ed760] text-black'
+                  : 'bg-[#1f1f1f]/90 text-white border border-white/15 backdrop-blur-md'
+              }`}
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </div>
+          )}
           {currentTrack && (
             <div className="pointer-events-none absolute inset-x-0 top-0 h-80 overflow-hidden opacity-55">
               <AmbientCanvas
