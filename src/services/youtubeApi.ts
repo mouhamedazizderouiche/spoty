@@ -23,11 +23,19 @@ interface VideoDetailItem {
     uploadStatus?: string;
   };
   contentDetails?: {
+    duration?: string;
     regionRestriction?: {
       allowed?: string[];
       blocked?: string[];
     };
   };
+}
+
+interface CandidateMeta {
+  id: string;
+  title: string;
+  channelTitle: string;
+  durationSec?: number;
 }
 
 const ytCache = new Map<string, YouTubeSearchResult>();
@@ -58,34 +66,175 @@ export function clearYouTubeCachesForTest(): void {
 }
 
 /**
- * Score candidate uploads for maximum runtime embeddability inside iOS WKWebView & web iframes.
- * Major-label VEVO & auto-generated "- Topic" channels frequently pass `embeddable=true`
- * in metadata yet still trigger runtime Error 150 via Content ID rights policies, whereas
- * clean lyric/audio/visualizer uploads play smoothly. We keep ALL embeddable candidates
- * as fallbacks, just prioritizing higher-success uploads first.
+ * Parse ISO 8601 YouTube duration (e.g. "PT3M28S", "PT1H2M5S") into total seconds.
  */
-function scoreEmbeddability(title: string, channelTitle: string): number {
-  const t = title.toLowerCase();
-  const c = channelTitle.toLowerCase();
+export function parseIso8601Duration(iso?: string): number | undefined {
+  if (!iso) return undefined;
+  const match = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!match) return undefined;
+  const hours = Number(match[1] || 0);
+  const minutes = Number(match[2] || 0);
+  const seconds = Number(match[3] || 0);
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+function normalizeMatchText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&amp;/gi, ' ')
+    .replace(/&#39;|&apos;|['’`]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function stripTrackDecorations(title: string): string {
+  return title
+    .replace(/\((?:feat\.?|ft\.?|with|official|clip|audio|video|lyrics|paroles|prod\.?)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .trim();
+}
+
+const STOP_WORDS = new Set([
+  'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'la', 'le', 'les', 'de', 'du', 'des', 'et', 'feat', 'ft',
+]);
+
+function extractKeyTokens(str: string): string[] {
+  const norm = normalizeMatchText(str);
+  if (!norm) return [];
+  const all = norm.split(' ').filter((w) => w.length >= 2);
+  const filtered = all.filter((w) => !STOP_WORDS.has(w));
+  return filtered.length > 0 ? filtered : all;
+}
+
+/**
+ * Hard-reject reactions, covers, type beats, tutorials, sped-up/slowed edits,
+ * full albums, interviews, and Shorts — UNLESS the requested song title itself
+ * explicitly contains that word (e.g. "Table 10 (Freestyle)" or "Song (Remix)").
+ */
+const ALWAYS_BANNED_RE =
+  /\b(reaction|reacts?|reacting|r[eé]action|type\s*beat|free\s*beat|karaok[eé]|backing\s*track|tutorial|how\s*to\s*play|piano\s*(?:cover|version|tutorial)|guitar\s*(?:cover|lesson|tutorial)|chords|dance\s*(?:cover|video|practice)|choreography|tiktok|interview|podcast|review|explained|behind\s*the\s*scenes|making\s*of|teaser|trailer|snippet|extrait|full\s*album|1\s*hour|10\s*hours|megamix|best\s*of|mashup|parody|parodie|spoof|ai\s*cover|chipmunk|8d\s*audio|bass\s*boosted|nightcore|slowed|sped\s*up|speed\s*up|#shorts)\b|ردة\s*فعل/i;
+
+const CONDITIONAL_BANNED: { word: RegExp; allowedIfInTrack: RegExp }[] = [
+  { word: /\b(cover)\b/i, allowedIfInTrack: /\bcover\b/i },
+  { word: /\b(instrumental)\b/i, allowedIfInTrack: /\binstrumental\b/i },
+  { word: /\b(remix)\b/i, allowedIfInTrack: /\bremix\b/i },
+  { word: /\b(acoustic|acoustique|unplugged)\b/i, allowedIfInTrack: /\b(acoustic|acoustique|unplugged)\b/i },
+  { word: /\b(live|concert|festival|skyrock|plan[eè]te\s*rap)\b/i, allowedIfInTrack: /\b(live|concert|freestyle|session)\b/i },
+];
+
+function isUnwantedVideo(
+  videoTitle: string,
+  channelTitle: string,
+  requestedTitle: string,
+  allowLiveOrAcoustic = false
+): boolean {
+  const combined = `${videoTitle} ${channelTitle}`;
+  if (ALWAYS_BANNED_RE.test(combined)) return true;
+
+  for (const rule of CONDITIONAL_BANNED) {
+    if (
+      allowLiveOrAcoustic &&
+      (rule.word.source.includes('live') || rule.word.source.includes('acoustic'))
+    ) {
+      continue;
+    }
+    if (rule.word.test(videoTitle) && !rule.allowedIfInTrack.test(requestedTitle)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Verify and score a YouTube candidate strictly against the requested artist, song title,
+ * and studio track duration. Returns null if the video is a reaction, wrong song, or wrong artist.
+ */
+function scoreCandidateMatch(
+  candidate: CandidateMeta,
+  requestedTitle: string,
+  requestedArtist: string,
+  expectedDurationSec?: number,
+  allowLiveOrAcoustic = false
+): number | null {
+  if (isUnwantedVideo(candidate.title, candidate.channelTitle, requestedTitle, allowLiveOrAcoustic)) {
+    return null;
+  }
+
+  const normVideoTitle = normalizeMatchText(candidate.title);
+  const normChannel = normalizeMatchText(candidate.channelTitle);
+  const normCombined = `${normVideoTitle} ${normChannel}`;
+
+  const cleanRequestedTitle = stripTrackDecorations(requestedTitle) || requestedTitle;
+  const normReqTitle = normalizeMatchText(cleanRequestedTitle);
+  const normReqArtist = normalizeMatchText(requestedArtist);
+
+  // 1. Mandatory Song Title match
+  const titleTokens = extractKeyTokens(cleanRequestedTitle);
+  const exactTitleHit = normReqTitle.length >= 2 && normVideoTitle.includes(normReqTitle);
+  let titleMatchedCount = 0;
+  for (const tok of titleTokens) {
+    if (normVideoTitle.includes(tok)) titleMatchedCount++;
+  }
+  const titleRatio = titleTokens.length > 0 ? titleMatchedCount / titleTokens.length : 0;
+  if (!exactTitleHit && titleRatio < 0.6) {
+    return null;
+  }
+
+  // 2. Mandatory Artist match (must appear in either the video title or channel name)
+  const artistTokens = extractKeyTokens(requestedArtist);
+  const exactArtistInChannel = normReqArtist.length >= 2 && normChannel.includes(normReqArtist);
+  const exactArtistInTitle = normReqArtist.length >= 2 && normVideoTitle.includes(normReqArtist);
+  let artistMatchedCount = 0;
+  for (const tok of artistTokens) {
+    if (normCombined.includes(tok)) artistMatchedCount++;
+  }
+  const artistRatio = artistTokens.length > 0 ? artistMatchedCount / artistTokens.length : 0;
+  if (!exactArtistInChannel && !exactArtistInTitle && artistRatio < 0.5) {
+    return null;
+  }
+
+  // 3. Duration sanity check (filters Shorts, 30s previews, and 15-min reactions/albums)
   let score = 0;
+  if (typeof candidate.durationSec === 'number' && candidate.durationSec > 0) {
+    if (candidate.durationSec < 45) return null; // Reject YouTube Shorts & 30s previews
+    if (expectedDurationSec && expectedDurationSec >= 60) {
+      const diff = Math.abs(candidate.durationSec - expectedDurationSec);
+      if (candidate.durationSec > Math.max(expectedDurationSec * 2.2, 600)) {
+        return null; // Reject full albums / long compilations / reaction videos
+      }
+      if (diff <= 10) score += 70;
+      else if (diff <= 25) score += 45;
+      else if (diff <= 45) score += 20;
+      else if (diff > 90) score -= 45;
+    } else if (candidate.durationSec > 720) {
+      return null; // Without expected duration, reject >12 min mixes/albums
+    }
+  }
 
-  // Prefer lyric/audio/paroles/acoustic/visualizer uploads (far fewer Error 150 blocks)
-  if (/\b(lyrics?|paroles?|كلمات|lyric video|audio|visualizer)\b/i.test(t)) {
-    score += 35;
-  }
-  if (/\b(live|acoustic|session|unplugged|remix)\b/i.test(t)) {
-    score += 10;
-  }
+  // 4. Precision relevance scoring (Official Artist Audio / Clip ALWAYS beats random re-uploads)
+  if (exactTitleHit) score += 60;
+  else score += Math.round(titleRatio * 45);
 
-  // Demote channels known for strict runtime Error 150 Content ID blocks (still kept as fallback)
-  if (/vevo$/i.test(c) || c.includes('vevo')) {
-    score -= 40;
+  if (exactArtistInChannel) score += 80;
+  else if (exactArtistInTitle) score += 50;
+  else score += Math.round(artistRatio * 35);
+
+  const rawTitleLower = candidate.title.toLowerCase();
+  const rawChannelLower = candidate.channelTitle.toLowerCase();
+
+  // Official studio audio / Topic / Official clip signals
+  if (rawChannelLower.endsWith(' - topic')) {
+    score += 40; // Exact official studio audio (matches lyrics timing 1:1!)
   }
-  if (c.endsWith(' - topic')) {
-    score -= 25;
-  }
-  if (/\b(official music video|clip officiel|official video)\b/i.test(t)) {
-    score -= 15;
+  if (/\b(official\s*audio|audio\s*officiel|son\s*officiel)\b/i.test(rawTitleLower)) {
+    score += 45;
+  } else if (/\b(clip\s*officiel|official\s*(?:music\s*)?video|vid[eé]o\s*officielle|officiel)\b/i.test(rawTitleLower)) {
+    score += 30;
+  } else if (/\b(lyrics?|paroles?|كلمات|visualizer)\b/i.test(rawTitleLower)) {
+    score += 20;
   }
 
   return score;
@@ -104,20 +253,25 @@ function isRegionBlocked(item: VideoDetailItem, countryCode?: string): boolean {
 
 async function verifyAndRankCandidates(
   rawItems: SearchSnippetItem[],
+  requestedTitle: string,
+  requestedArtist: string,
   apiKey: string,
   countryCode?: string,
+  expectedDurationSec?: number,
   excludeIds?: Set<string>,
+  allowLiveOrAcoustic = false,
   signal?: AbortSignal
 ): Promise<string[]> {
-  const snippetMap = new Map<string, { title: string; channelTitle: string }>();
+  const candidateMap = new Map<string, CandidateMeta>();
   const orderedIds: string[] = [];
 
   for (const item of rawItems) {
     const id = item.id?.videoId;
-    if (!id || blockedVideoIds.has(id) || excludeIds?.has(id) || snippetMap.has(id)) {
+    if (!id || blockedVideoIds.has(id) || excludeIds?.has(id) || candidateMap.has(id)) {
       continue;
     }
-    snippetMap.set(id, {
+    candidateMap.set(id, {
+      id,
       title: item.snippet?.title || '',
       channelTitle: item.snippet?.channelTitle || '',
     });
@@ -126,8 +280,8 @@ async function verifyAndRankCandidates(
 
   if (orderedIds.length === 0) return [];
 
-  // 1 quota unit batch check via videos.list to drop non-embeddable & region-locked items
-  let verifiedIds = orderedIds;
+  // 1 quota unit batch check via videos.list to get exact embeddable status, regionRestriction & duration
+  let verifiedList: CandidateMeta[] = orderedIds.map((id) => candidateMap.get(id)!);
   try {
     const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
     detailsUrl.searchParams.set('part', 'status,contentDetails,snippet');
@@ -138,45 +292,55 @@ async function verifyAndRankCandidates(
     if (detailsRes.ok) {
       const detailsJson = (await detailsRes.json()) as { items?: VideoDetailItem[] };
       if (Array.isArray(detailsJson.items) && detailsJson.items.length > 0) {
-        const passed: string[] = [];
+        const passed: CandidateMeta[] = [];
         for (const v of detailsJson.items) {
           const id = v.id;
           if (!id) continue;
           if (v.status?.embeddable === false) continue;
           if (v.status?.privacyStatus && v.status.privacyStatus !== 'public') continue;
           if (isRegionBlocked(v, countryCode)) continue;
-          if (v.snippet) {
-            snippetMap.set(id, {
-              title: v.snippet.title || snippetMap.get(id)?.title || '',
-              channelTitle: v.snippet.channelTitle || snippetMap.get(id)?.channelTitle || '',
-            });
-          }
-          passed.push(id);
+          const prev = candidateMap.get(id);
+          passed.push({
+            id,
+            title: v.snippet?.title || prev?.title || '',
+            channelTitle: v.snippet?.channelTitle || prev?.channelTitle || '',
+            durationSec: parseIso8601Duration(v.contentDetails?.duration),
+          });
         }
-        if (passed.length > 0) {
-          verifiedIds = passed;
-        }
+        verifiedList = passed;
       }
     }
   } catch {
     // Gracefully fall back to search.list candidates if videos.list fails
   }
 
-  return [...verifiedIds].sort((a, b) => {
-    const infoA = snippetMap.get(a) || { title: '', channelTitle: '' };
-    const infoB = snippetMap.get(b) || { title: '', channelTitle: '' };
-    return (
-      scoreEmbeddability(infoB.title, infoB.channelTitle) -
-      scoreEmbeddability(infoA.title, infoA.channelTitle)
+  const scored: { id: string; score: number }[] = [];
+  for (const c of verifiedList) {
+    const s = scoreCandidateMatch(
+      c,
+      requestedTitle,
+      requestedArtist,
+      expectedDurationSec,
+      allowLiveOrAcoustic
     );
-  });
+    if (s !== null) {
+      scored.push({ id: c.id, score: s });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((s) => s.id);
 }
 
 async function runYouTubeSearchQuery(
   query: string,
+  requestedTitle: string,
+  requestedArtist: string,
   apiKey: string,
   countryCode?: string,
+  expectedDurationSec?: number,
   excludeIds?: Set<string>,
+  allowLiveOrAcoustic = false,
   signal?: AbortSignal
 ): Promise<YouTubeSearchResult> {
   const url = new URL('https://www.googleapis.com/youtube/v3/search');
@@ -208,9 +372,13 @@ async function runYouTubeSearchQuery(
 
     const videoIds = await verifyAndRankCandidates(
       json.items || [],
+      requestedTitle,
+      requestedArtist,
       apiKey,
       countryCode,
+      expectedDurationSec,
       excludeIds,
+      allowLiveOrAcoustic,
       signal
     );
 
@@ -225,7 +393,8 @@ export async function searchYouTubeVideoIds(
   artist: string,
   apiKey: string,
   signal?: AbortSignal,
-  countryCode?: string
+  countryCode?: string,
+  expectedDurationSec?: number
 ): Promise<YouTubeSearchResult> {
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) {
@@ -241,13 +410,34 @@ export async function searchYouTubeVideoIds(
     }
   }
 
-  const result = await runYouTubeSearchQuery(
-    `${artist} ${title} lyrics audio`,
+  const cleanTitle = stripTrackDecorations(title) || title;
+  // Pass 1: clean artist + song query to get exact official audio / official clip / Topic first
+  let result = await runYouTubeSearchQuery(
+    `${artist} ${cleanTitle}`,
+    title,
+    artist,
     trimmedKey,
     countryCode,
+    expectedDurationSec,
     undefined,
+    false,
     signal
   );
+
+  // If Pass 1 returned zero verified matches (e.g. only reactions/shorts), immediately try audio/lyrics query
+  if (!result.error && result.videoIds.length === 0) {
+    result = await runYouTubeSearchQuery(
+      `${artist} ${cleanTitle} official audio OR lyrics OR paroles`,
+      title,
+      artist,
+      trimmedKey,
+      countryCode,
+      expectedDurationSec,
+      undefined,
+      false,
+      signal
+    );
+  }
 
   if (result.videoIds.length > 0) {
     ytCache.set(cacheKey, result);
@@ -257,7 +447,7 @@ export async function searchYouTubeVideoIds(
 
 /**
  * Pass 2 fallback search when every Pass 1 videoId is blocked from embedding (Error 150/101).
- * Looks specifically for paroles / lyrics / live / acoustic / fan uploads that permit embedding.
+ * Still strictly verifies BOTH artist and song title so it NEVER plays a reaction or different singer.
  */
 export async function searchYouTubeFallbackVideoIds(
   title: string,
@@ -265,18 +455,24 @@ export async function searchYouTubeFallbackVideoIds(
   apiKey: string,
   excludeIds: Set<string>,
   countryCode?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expectedDurationSec?: number
 ): Promise<YouTubeSearchResult> {
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) {
     return { videoIds: [], error: 'No YouTube API key configured.' };
   }
 
+  const cleanTitle = stripTrackDecorations(title) || title;
   return runYouTubeSearchQuery(
-    `${title} ${artist} paroles OR lyrics OR live OR acoustic`,
+    `${artist} ${cleanTitle} paroles OR lyrics OR audio`,
+    title,
+    artist,
     trimmedKey,
     countryCode,
+    expectedDurationSec,
     excludeIds,
+    true,
     signal
   );
 }
@@ -286,9 +482,17 @@ export async function searchYouTubeVideoId(
   artist: string,
   apiKey: string,
   signal?: AbortSignal,
-  countryCode?: string
+  countryCode?: string,
+  expectedDurationSec?: number
 ): Promise<string | null> {
-  const res = await searchYouTubeVideoIds(title, artist, apiKey, signal, countryCode);
+  const res = await searchYouTubeVideoIds(
+    title,
+    artist,
+    apiKey,
+    signal,
+    countryCode,
+    expectedDurationSec
+  );
   return res.videoIds[0] || null;
 }
 

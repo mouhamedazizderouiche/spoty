@@ -244,7 +244,9 @@ export function PlayerProvider({
           trackForFallback.artist,
           youtubeApiKeyRef.current,
           ytFailedIdsRef.current,
-          userCountryRef.current
+          userCountryRef.current,
+          undefined,
+          trackForFallback.duration
         ).then((fallbackRes) => {
           if (seqAtError !== loadSeqRef.current) return;
           if (fallbackRes.videoIds.length > 0) {
@@ -565,7 +567,8 @@ export function PlayerProvider({
               track.artist,
               youtubeApiKeyRef.current,
               undefined,
-              userCountryRef.current
+              userCountryRef.current,
+              track.duration
             );
         if (seq !== loadSeqRef.current) return;
         if (searchRes.videoIds.length === 0) {

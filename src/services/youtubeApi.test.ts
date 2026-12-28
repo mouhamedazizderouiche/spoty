@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
   clearYouTubeCachesForTest,
   markYouTubeVideoBlocked,
+  parseIso8601Duration,
   searchYouTubeFallbackVideoIds,
   searchYouTubeVideoId,
   searchYouTubeVideoIds,
@@ -21,12 +22,23 @@ describe('youtubeApi', () => {
     expect(id).toBeNull();
   });
 
+  it('parses ISO 8601 YouTube durations into seconds', () => {
+    expect(parseIso8601Duration('PT3M28S')).toBe(208);
+    expect(parseIso8601Duration('PT1H2M5S')).toBe(3725);
+    expect(parseIso8601Duration('PT45S')).toBe(45);
+  });
+
   it('resolves the top official YouTube videoId via YouTube Data API v3', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            items: [{ id: { videoId: 'dQw4w9WgXcQ' }, snippet: { title: 'Mi Vida', channelTitle: 'Young Rz' } }],
+            items: [
+              {
+                id: { videoId: 'dQw4w9WgXcQ' },
+                snippet: { title: 'Young Rz - Mi Vida (Clip Officiel)', channelTitle: 'Young Rz' },
+              },
+            ],
           }),
           { status: 200 }
         )
@@ -34,26 +46,37 @@ describe('youtubeApi', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            items: [{ id: 'dQw4w9WgXcQ', status: { embeddable: true, privacyStatus: 'public' } }],
+            items: [
+              {
+                id: 'dQw4w9WgXcQ',
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT3M44S' },
+              },
+            ],
           }),
           { status: 200 }
         )
       );
 
-    const id = await searchYouTubeVideoId('Mi Vida', 'Young Rz', 'AIzaTestKey123');
+    const id = await searchYouTubeVideoId('Mi Vida', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 224);
     expect(id).toBe('dQw4w9WgXcQ');
   });
 
-  it('filters out non-embeddable & region-blocked videos and prefers lyric uploads over VEVO/Topic', async () => {
+  it('rejects reactions, covers, type beats, wrong singers, Shorts & non-embeddable videos while picking the official song first', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
             items: [
-              { id: { videoId: 'vevoVid' }, snippet: { title: 'Song Official Music Video', channelTitle: 'ArtistVEVO' } },
-              { id: { videoId: 'nonEmbedVid' }, snippet: { title: 'Blocked Song', channelTitle: 'Label' } },
-              { id: { videoId: 'regionBlockedVid' }, snippet: { title: 'Geo Locked', channelTitle: 'Other' } },
-              { id: { videoId: 'lyricVid' }, snippet: { title: 'Song (Lyrics Audio)', channelTitle: 'LyricChannel' } },
+              { id: { videoId: 'reactVid' }, snippet: { title: 'Young Rz - Mafiosa REACTION!', channelTitle: 'ReactBro' } },
+              { id: { videoId: 'wrongArtist' }, snippet: { title: 'Other Rapper - Mafiosa (Official Audio)', channelTitle: 'Other Rapper' } },
+              { id: { videoId: 'wrongSong' }, snippet: { title: 'Young Rz - Oh Lala (Clip Officiel)', channelTitle: 'Young Rz' } },
+              { id: { videoId: 'beatVid' }, snippet: { title: 'Young Rz - Mafiosa Type Beat Instrumental', channelTitle: 'BeatsTN' } },
+              { id: { videoId: 'shortVid' }, snippet: { title: 'Young Rz - Mafiosa', channelTitle: 'Young Rz' } },
+              { id: { videoId: 'nonEmbedVid' }, snippet: { title: 'Young Rz - Mafiosa (Blocked)', channelTitle: 'Young Rz' } },
+              { id: { videoId: 'regionBlockedVid' }, snippet: { title: 'Young Rz - Mafiosa', channelTitle: 'Young Rz' } },
+              { id: { videoId: 'lyricVid' }, snippet: { title: 'Young Rz - Mafiosa (Paroles / Lyrics)', channelTitle: 'Tunisian Lyrics' } },
+              { id: { videoId: 'officialAudio' }, snippet: { title: 'Mafiosa', channelTitle: 'Young Rz - Topic' } },
             ],
           }),
           { status: 200 }
@@ -63,37 +86,43 @@ describe('youtubeApi', () => {
         new Response(
           JSON.stringify({
             items: [
-              { id: 'vevoVid', status: { embeddable: true, privacyStatus: 'public' } },
-              { id: 'nonEmbedVid', status: { embeddable: false, privacyStatus: 'public' } },
+              { id: 'reactVid', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT11M15S' } },
+              { id: 'wrongArtist', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M28S' } },
+              { id: 'wrongSong', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M20S' } },
+              { id: 'beatVid', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M28S' } },
+              { id: 'shortVid', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT29S' } },
+              { id: 'nonEmbedVid', status: { embeddable: false, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M28S' } },
               {
                 id: 'regionBlockedVid',
                 status: { embeddable: true, privacyStatus: 'public' },
-                contentDetails: { regionRestriction: { blocked: ['TN'] } },
+                contentDetails: { duration: 'PT3M28S', regionRestriction: { blocked: ['TN'] } },
               },
-              { id: 'lyricVid', status: { embeddable: true, privacyStatus: 'public' } },
+              { id: 'lyricVid', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M30S' } },
+              { id: 'officialAudio', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M28S' } },
             ],
           }),
           { status: 200 }
         )
       );
 
-    const res = await searchYouTubeVideoIds('Song', 'Artist', 'AIzaTestKey123', undefined, 'TN');
-    expect(res.videoIds).toEqual(['lyricVid', 'vevoVid']);
+    const res = await searchYouTubeVideoIds('Mafiosa', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 208);
+    expect(res.videoIds).toEqual(['officialAudio', 'lyricVid']);
 
-    // Evicting blocked video leaves only remaining unblocked video in cache
-    markYouTubeVideoBlocked('lyricVid');
-    const cachedRes = await searchYouTubeVideoIds('Song', 'Artist', 'AIzaTestKey123', undefined, 'TN');
-    expect(cachedRes.videoIds).toEqual(['vevoVid']);
+    // Evicting blocked video leaves only the verified lyric fallback of the SAME song
+    markYouTubeVideoBlocked('officialAudio');
+    const cachedRes = await searchYouTubeVideoIds('Mafiosa', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 208);
+    expect(cachedRes.videoIds).toEqual(['lyricVid']);
   });
 
-  it('excludes previously failed videoIds during fallback search', async () => {
+  it('excludes previously failed videoIds during fallback search while keeping strict artist/song match', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
             items: [
-              { id: { videoId: 'failed1' }, snippet: { title: 'Old', channelTitle: 'VEVO' } },
-              { id: { videoId: 'freshLive' }, snippet: { title: 'Live Acoustic Paroles', channelTitle: 'Fan' } },
+              { id: { videoId: 'failed1' }, snippet: { title: 'Young Rz - Mafiosa', channelTitle: 'Young Rz' } },
+              { id: { videoId: 'randomReaction' }, snippet: { title: 'Young Rz - Mafiosa Reaction', channelTitle: 'Reactor' } },
+              { id: { videoId: 'freshParoles' }, snippet: { title: 'Young Rz - Mafiosa (Paroles)', channelTitle: 'Rap TN' } },
             ],
           }),
           { status: 200 }
@@ -102,7 +131,10 @@ describe('youtubeApi', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            items: [{ id: 'freshLive', status: { embeddable: true, privacyStatus: 'public' } }],
+            items: [
+              { id: 'randomReaction', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT8M00S' } },
+              { id: 'freshParoles', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M28S' } },
+            ],
           }),
           { status: 200 }
         )
@@ -113,8 +145,10 @@ describe('youtubeApi', () => {
       'Young Rz',
       'AIzaTestKey123',
       new Set(['failed1']),
-      'TN'
+      'TN',
+      undefined,
+      208
     );
-    expect(res.videoIds).toEqual(['freshLive']);
+    expect(res.videoIds).toEqual(['freshParoles']);
   });
 });
