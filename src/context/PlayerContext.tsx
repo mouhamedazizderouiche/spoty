@@ -556,20 +556,16 @@ export function PlayerProvider({
           onPlayerError?.(msg);
           return;
         }
-        const knownWorkingId =
-          track.youtubeVideoId && !ytFailedIdsRef.current.has(track.youtubeVideoId)
-            ? track.youtubeVideoId
-            : undefined;
-        const searchRes = knownWorkingId
-          ? { videoIds: [knownWorkingId] }
-          : await searchYouTubeVideoIds(
-              track.title,
-              track.artist,
-              youtubeApiKeyRef.current,
-              undefined,
-              userCountryRef.current,
-              track.duration
-            );
+        // Always resolve through searchYouTubeVideoIds (in-memory cached per session)
+        // so stale videoIds saved in localStorage (Jump Back In / Liked Songs) never replay wrong uploads
+        const searchRes = await searchYouTubeVideoIds(
+          track.title,
+          track.artist,
+          youtubeApiKeyRef.current,
+          undefined,
+          userCountryRef.current,
+          track.duration
+        );
         if (seq !== loadSeqRef.current) return;
         if (searchRes.videoIds.length === 0) {
           stopYouTube();

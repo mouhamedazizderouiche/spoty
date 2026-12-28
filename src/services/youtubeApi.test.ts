@@ -182,4 +182,55 @@ describe('youtubeApi', () => {
     const res = await searchYouTubeVideoIds('Mi Vida', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 224);
     expect(res.videoIds).toEqual(['realYoungRz']);
   });
+
+  it('always ranks the official singer channel ahead of a third-party fan re-uploader', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: { videoId: 'fanReupload' },
+                snippet: {
+                  title: 'Young Rz - Mi Vida (Official Audio Lyrics)',
+                  channelTitle: 'Random Fan Reuploads TN',
+                },
+              },
+              {
+                id: { videoId: 'officialArtistClip' },
+                snippet: {
+                  title: 'Young Rz - Mi Vida',
+                  channelTitle: 'Young Rz',
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'fanReupload',
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT3M44S' },
+                statistics: { viewCount: '4200' },
+              },
+              {
+                id: 'officialArtistClip',
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT3M44S' },
+                statistics: { viewCount: '3800000' },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const res = await searchYouTubeVideoIds('Mi Vida', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 224);
+    expect(res.videoIds[0]).toBe('officialArtistClip');
+  });
 });

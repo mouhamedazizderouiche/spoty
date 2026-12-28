@@ -29,6 +29,9 @@ interface VideoDetailItem {
       blocked?: string[];
     };
   };
+  statistics?: {
+    viewCount?: string;
+  };
 }
 
 interface CandidateMeta {
@@ -36,6 +39,7 @@ interface CandidateMeta {
   title: string;
   channelTitle: string;
   durationSec?: number;
+  viewCount?: number;
 }
 
 const ytCache = new Map<string, YouTubeSearchResult>();
@@ -260,27 +264,38 @@ function scoreCandidateMatch(
     }
   }
 
-  // 4. Precision relevance scoring (Official Artist Audio / Clip ALWAYS beats random re-uploads)
+  // 4. Precision relevance scoring — Official Artist Channel & Popular Official Upload ALWAYS win
+  // over third-party fan re-uploads
   if (exactTitleHit) score += 60;
   else score += Math.round(titleRatio * 45);
 
-  if (artistMatch.inChannel) score += 80;
-  else if (artistMatch.inTitle) score += 50;
-  else score += 30;
+  if (artistMatch.inChannel) {
+    // Channel IS the artist (e.g. "Young Rz", "Young Rz - Topic", "YoungRz", "ArtistVEVO")
+    score += 250;
+  } else {
+    // Uploaded by another random user channel — only keep as last-resort fallback behind official channel
+    score -= 100;
+    if (artistMatch.inTitle) score += 30;
+  }
+
+  // Popularity tie-breaker (official songs have 100k-50M views vs tiny fan re-uploads)
+  if (typeof candidate.viewCount === 'number' && candidate.viewCount > 0) {
+    score += Math.round(Math.log10(candidate.viewCount + 1) * 18);
+  }
 
   const rawTitleLower = candidate.title.toLowerCase();
   const rawChannelLower = candidate.channelTitle.toLowerCase();
 
   // Official studio audio / Topic / Official clip signals
-  if (rawChannelLower.endsWith(' - topic')) {
-    score += 40; // Exact official studio audio (matches lyrics timing 1:1!)
+  if (rawChannelLower.endsWith(' - topic') && artistMatch.inChannel) {
+    score += 45; // Exact official studio audio (matches lyrics timing 1:1!)
   }
   if (/\b(official\s*audio|audio\s*officiel|son\s*officiel)\b/i.test(rawTitleLower)) {
-    score += 45;
+    score += artistMatch.inChannel ? 45 : 10;
   } else if (/\b(clip\s*officiel|official\s*(?:music\s*)?video|vid[eé]o\s*officielle|officiel)\b/i.test(rawTitleLower)) {
-    score += 30;
+    score += artistMatch.inChannel ? 35 : 5;
   } else if (/\b(lyrics?|paroles?|كلمات|visualizer)\b/i.test(rawTitleLower)) {
-    score += 20;
+    score += 15;
   }
 
   return score;
@@ -326,11 +341,11 @@ async function verifyAndRankCandidates(
 
   if (orderedIds.length === 0) return [];
 
-  // 1 quota unit batch check via videos.list to get exact embeddable status, regionRestriction & duration
+  // 1 quota unit batch check via videos.list to get exact embeddable status, regionRestriction, duration & viewCount
   let verifiedList: CandidateMeta[] = orderedIds.map((id) => candidateMap.get(id)!);
   try {
     const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-    detailsUrl.searchParams.set('part', 'status,contentDetails,snippet');
+    detailsUrl.searchParams.set('part', 'status,contentDetails,snippet,statistics');
     detailsUrl.searchParams.set('id', orderedIds.join(','));
     detailsUrl.searchParams.set('key', apiKey);
 
@@ -346,11 +361,13 @@ async function verifyAndRankCandidates(
           if (v.status?.privacyStatus && v.status.privacyStatus !== 'public') continue;
           if (isRegionBlocked(v, countryCode)) continue;
           const prev = candidateMap.get(id);
+          const parsedViews = v.statistics?.viewCount ? Number(v.statistics.viewCount) : undefined;
           passed.push({
             id,
             title: v.snippet?.title || prev?.title || '',
             channelTitle: v.snippet?.channelTitle || prev?.channelTitle || '',
             durationSec: parseIso8601Duration(v.contentDetails?.duration),
+            viewCount: Number.isFinite(parsedViews) ? parsedViews : undefined,
           });
         }
         verifiedList = passed;
@@ -387,12 +404,17 @@ async function runYouTubeSearchQuery(
   expectedDurationSec?: number,
   excludeIds?: Set<string>,
   allowLiveOrAcoustic = false,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  musicCategoryOnly = true
 ): Promise<YouTubeSearchResult> {
   const url = new URL('https://www.googleapis.com/youtube/v3/search');
   url.searchParams.set('part', 'snippet');
   url.searchParams.set('type', 'video');
   url.searchParams.set('videoEmbeddable', 'true');
+  if (musicCategoryOnly) {
+    // YouTube Category 10 = Music (filters out reactions, vloggers, random re-uploaders server-side)
+    url.searchParams.set('videoCategoryId', '10');
+  }
   url.searchParams.set('maxResults', '15');
   url.searchParams.set('q', query);
   url.searchParams.set('key', apiKey);
@@ -458,9 +480,10 @@ export async function searchYouTubeVideoIds(
 
   const cleanTitle = stripTrackDecorations(title) || title;
   const primaryArtist = extractPrimaryArtist(artist) || artist;
-  // Pass 1: quote the primary artist name so YouTube returns the EXACT artist (e.g. "Young Rz" not "Young Say")
+  // Pass 1: Official YouTube Music category (videoCategoryId=10) with clean artist + song title
+  // (no strict quotes that would exclude "Artist - Topic" tracks titled just "Mi Vida")
   let result = await runYouTubeSearchQuery(
-    `"${primaryArtist}" "${cleanTitle}"`,
+    `${primaryArtist} ${cleanTitle}`,
     title,
     artist,
     trimmedKey,
@@ -468,10 +491,11 @@ export async function searchYouTubeVideoIds(
     expectedDurationSec,
     undefined,
     false,
-    signal
+    signal,
+    true
   );
 
-  // If exact quoted query returned 0 matches (e.g. channel spells "YoungRz" without space), try unquoted with strict filter
+  // If Music-category search returned 0 verified matches, retry across all categories
   if (!result.error && result.videoIds.length === 0) {
     result = await runYouTubeSearchQuery(
       `${primaryArtist} ${cleanTitle}`,
@@ -482,7 +506,8 @@ export async function searchYouTubeVideoIds(
       expectedDurationSec,
       undefined,
       false,
-      signal
+      signal,
+      false
     );
   }
 
@@ -513,7 +538,7 @@ export async function searchYouTubeFallbackVideoIds(
   const cleanTitle = stripTrackDecorations(title) || title;
   const primaryArtist = extractPrimaryArtist(artist) || artist;
   return runYouTubeSearchQuery(
-    `"${primaryArtist}" ${cleanTitle} paroles OR lyrics OR audio`,
+    `${primaryArtist} ${cleanTitle} official audio OR paroles OR lyrics`,
     title,
     artist,
     trimmedKey,
@@ -521,7 +546,8 @@ export async function searchYouTubeFallbackVideoIds(
     expectedDurationSec,
     excludeIds,
     true,
-    signal
+    signal,
+    false
   );
 }
 
