@@ -581,7 +581,10 @@ export function PlayerProvider({
       setIsLoading(true);
 
       const requiresYouTube =
-        track.source === 'deezer' || track.source === 'itunes' || Boolean(track.isPreview);
+        track.source === 'deezer' ||
+        track.source === 'itunes' ||
+        track.source === 'youtube' ||
+        Boolean(track.isPreview);
 
       let downloaded;
       if (!track.isLive && track.source !== 'radio' && !requiresYouTube) {
@@ -613,16 +616,19 @@ export function PlayerProvider({
           onPlayerError?.(msg);
           return;
         }
-        // Always resolve through searchYouTubeVideoIds (in-memory cached per session)
-        // so stale videoIds saved in localStorage (Jump Back In / Liked Songs) never replay wrong uploads
-        const searchRes = await searchYouTubeVideoIds(
-          track.title,
-          track.artist,
-          youtubeApiKeyRef.current,
-          undefined,
-          userCountryRef.current,
-          track.duration
-        );
+        // For direct YouTube podcast/storytelling episodes, play the exact verified videoId directly;
+        // for music catalog tracks (Deezer/iTunes), resolve fresh through searchYouTubeVideoIds (>70K views / >100K subs)
+        const searchRes =
+          track.source === 'youtube' && track.youtubeVideoId
+            ? { videoIds: [track.youtubeVideoId] }
+            : await searchYouTubeVideoIds(
+                track.title,
+                track.artist,
+                youtubeApiKeyRef.current,
+                undefined,
+                userCountryRef.current,
+                track.duration
+              );
         if (seq !== loadSeqRef.current) return;
         if (searchRes.videoIds.length === 0) {
           stopYouTube();

@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
   clearYouTubeCachesForTest,
+  fetchYouTubePodcastEpisodes,
   markYouTubeVideoBlocked,
   parseIso8601Duration,
   searchYouTubeFallbackVideoIds,
+  searchYouTubePodcastShows,
   searchYouTubeVideoId,
   searchYouTubeVideoIds,
 } from './youtubeApi';
@@ -274,5 +276,146 @@ describe('youtubeApi', () => {
 
     const res = await searchYouTubeVideoIds('Au DD', 'PNL', 'AIzaTestKey123', undefined, 'TN', 246);
     expect(res.videoIds).toEqual(['cleanAudio']);
+  });
+
+  it('enforces >70,000 views and >100,000 channel subscribers filter when authority candidates exist', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              { id: { videoId: 'tinyUpload' }, snippet: { title: 'Young Rz - Mafiosa', channelTitle: 'Young Rz Fan', channelId: 'chSmall' } },
+              { id: { videoId: 'lowViewsBigCh' }, snippet: { title: 'Young Rz - Mafiosa', channelTitle: 'Young Rz', channelId: 'chBig' } },
+              { id: { videoId: 'officialHit' }, snippet: { title: 'Young Rz - Mafiosa (Clip Officiel)', channelTitle: 'Young Rz', channelId: 'chBig' } },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'tinyUpload',
+                snippet: { title: 'Young Rz - Mafiosa', channelTitle: 'Young Rz Fan', channelId: 'chSmall' },
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT3M28S' },
+                statistics: { viewCount: '95000' },
+              },
+              {
+                id: 'lowViewsBigCh',
+                snippet: { title: 'Young Rz - Mafiosa', channelTitle: 'Young Rz', channelId: 'chBig' },
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT3M28S' },
+                statistics: { viewCount: '12000' },
+              },
+              {
+                id: 'officialHit',
+                snippet: { title: 'Young Rz - Mafiosa (Clip Officiel)', channelTitle: 'Young Rz', channelId: 'chBig' },
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT3M28S' },
+                statistics: { viewCount: '4200000' },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              { id: 'chSmall', statistics: { subscriberCount: '15000' } },
+              { id: 'chBig', statistics: { subscriberCount: '850000' } },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const res = await searchYouTubeVideoIds('Mafiosa', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 208);
+    expect(res.videoIds).toEqual(['officialHit']);
+  });
+
+  it('finds YouTube storytelling/podcast channels >100K subs (e.g. Abulsadiq) and fetches >70K-view episodes', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              { id: { channelId: 'chAbul' } },
+              { id: { channelId: 'chTiny' } },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'chAbul',
+                snippet: { title: 'Abulsadiq - ابو الصادق', thumbnails: { high: { url: 'https://img/abul.jpg' } } },
+                statistics: { subscriberCount: '2400000', videoCount: '180' },
+              },
+              {
+                id: 'chTiny',
+                snippet: { title: 'Abulsadiq Clips Fan' },
+                statistics: { subscriberCount: '4500', videoCount: '12' },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const shows = await searchYouTubePodcastShows('Abulsadiq', 'AIzaTestKey123');
+    expect(shows).toHaveLength(1);
+    expect(shows[0].title).toBe('Abulsadiq - ابو الصادق');
+    expect(shows[0].youtubeChannelId).toBe('chAbul');
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [{ id: { videoId: 'epBig' } }, { id: { videoId: 'epSmall' } }],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'epBig',
+                snippet: { title: 'قصة الدارك ويب', channelTitle: 'Abulsadiq - ابو الصادق', thumbnails: { high: { url: 'https://img/ep1.jpg' } } },
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT28M10S' },
+                statistics: { viewCount: '1200000' },
+              },
+              {
+                id: 'epSmall',
+                snippet: { title: 'Short Clip', channelTitle: 'Abulsadiq - ابو الصادق' },
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT40S' },
+                statistics: { viewCount: '5000' },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const eps = await fetchYouTubePodcastEpisodes('chAbul', 'Abulsadiq - ابو الصادق', 'AIzaTestKey123');
+    expect(eps).toHaveLength(1);
+    expect(eps[0]).toMatchObject({
+      title: 'قصة الدارك ويب',
+      source: 'youtube',
+      youtubeVideoId: 'epBig',
+      duration: 1690,
+    });
   });
 });

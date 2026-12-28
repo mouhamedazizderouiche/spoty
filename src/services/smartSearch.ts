@@ -112,10 +112,30 @@ const GLOBAL_ARTISTS: string[] = Array.from(
     'Bad Bunny',
     'Daft Punk',
     'Stromae',
+    // Popular Arabic / MENA / Global Podcasts & Storytelling Creators
+    'Abulsadiq - ابو الصادق',
+    'قصص رون',
+    'فنجان',
+    'بدون ورق',
+    'الدحيح',
+    'فارس عاشور',
+    'تخيل بودكاست',
+    'ثمانية',
+    'Joe Rogan',
+    'Lex Fridman',
   ])
 );
 
 const DIRECT_ALIASES: Record<string, string> = {
+  abulsadiq: 'Abulsadiq - ابو الصادق',
+  abousadiq: 'Abulsadiq - ابو الصادق',
+  abosadiq: 'Abulsadiq - ابو الصادق',
+  abualsadiq: 'Abulsadiq - ابو الصادق',
+  qisasron: 'قصص رون',
+  finjan: 'فنجان',
+  bedoonwaraq: 'بدون ورق',
+  daheeh: 'الدحيح',
+  faresashour: 'فارس عاشور',
   ala: 'A.L.A',
   alA: 'A.L.A',
   youngrz: 'Young Rz',
@@ -336,4 +356,116 @@ export function rankTracksByRelevance(
   };
 
   return [...tracks].sort((a, b) => scoreTrack(b) - scoreTrack(a));
+}
+
+let ytSuggestSeq = 0;
+
+/**
+ * Live YouTube-style intelligent search autocomplete via Google/YouTube's public
+ * JSONP suggest endpoint (zero API key, zero quota, supports Arabic, French, Tunisian & English).
+ */
+export function fetchYouTubeAutocomplete(
+  rawQuery: string,
+  countryCode = 'TN',
+  limit = 7
+): Promise<string[]> {
+  const q = rawQuery.trim();
+  if (q.length < 2 || typeof document === 'undefined') {
+    return Promise.resolve([]);
+  }
+
+  return new Promise((resolve) => {
+    const cbName = `__spotyYtSuggest_${++ytSuggestSeq}_${Date.now()}`;
+    const win = window as unknown as Record<string, unknown>;
+    let settled = false;
+
+    const cleanup = (script?: HTMLScriptElement, timer?: ReturnType<typeof setTimeout>) => {
+      if (timer) clearTimeout(timer);
+      delete win[cbName];
+      if (script && script.parentNode) script.parentNode.removeChild(script);
+    };
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanup(script);
+        resolve([]);
+      }
+    }, 2500);
+
+    win[cbName] = (payload: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup(script, timer);
+      try {
+        // Response shape: [query, [[suggestionText, type, [...]], ...]]
+        const list = Array.isArray(payload) && Array.isArray(payload[1]) ? payload[1] : [];
+        const suggestions: string[] = [];
+        for (const item of list) {
+          const text = Array.isArray(item) ? String(item[0] || '').trim() : String(item || '').trim();
+          if (text && !suggestions.includes(text)) {
+            suggestions.push(text);
+          }
+          if (suggestions.length >= limit) break;
+        }
+        resolve(suggestions);
+      } catch {
+        resolve([]);
+      }
+    };
+
+    const script = document.createElement('script');
+    const gl = /^[A-Z]{2}$/i.test(countryCode) ? countryCode.toUpperCase() : 'US';
+    script.src = `https://suggestqueries.google.com/complete/search?client=youtube&ds=yt&gl=${encodeURIComponent(
+      gl
+    )}&q=${encodeURIComponent(q)}&callback=${encodeURIComponent(cbName)}`;
+    script.async = true;
+    script.onerror = () => {
+      if (!settled) {
+        settled = true;
+        cleanup(script, timer);
+        resolve([]);
+      }
+    };
+    document.head.appendChild(script);
+  });
+}
+
+const RECENT_SEARCHES_KEY = 'spoty_recent_searches';
+
+export function getRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 8)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentSearch(query: string): string[] {
+  const q = query.trim();
+  if (q.length < 2) return getRecentSearches();
+  const next = [q, ...getRecentSearches().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(
+    0,
+    8
+  );
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota
+  }
+  return next;
+}
+
+export function removeRecentSearch(query: string): string[] {
+  const next = getRecentSearches().filter((x) => x !== query);
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
 }

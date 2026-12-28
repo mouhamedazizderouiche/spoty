@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Play, PlusCircle, Search as SearchIcon, Sparkles, X } from 'lucide-react';
+import { Clock, Play, PlusCircle, Podcast, Search as SearchIcon, Sparkles, X } from 'lucide-react';
 import type { Artist, Playlist, PodcastShow, Track, ViewRoute } from '../types/music';
 import { BROWSE_GENRES, FALLBACK_ARTWORK } from '../services/audiusApi';
 import { searchAllCatalogs } from '../services/musicCatalog';
 import { searchPodcasts } from '../services/podcastApi';
-import { getSmartSuggestions } from '../services/smartSearch';
+import {
+  fetchYouTubeAutocomplete,
+  getRecentSearches,
+  getSmartSuggestions,
+  removeRecentSearch,
+  saveRecentSearch,
+} from '../services/smartSearch';
 import { getRegionProfile } from '../services/regionService';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -38,12 +44,47 @@ export function SearchView({
   const [podcasts, setPodcasts] = useState<PodcastShow[]>([]);
   const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [ytPredictions, setYtPredictions] = useState<string[]>([]);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => getRecentSearches());
+  const [inputFocused, setInputFocused] = useState(false);
 
   const region = getRegionProfile(userCountry);
   const smartSuggestions = useMemo(
     () => getSmartSuggestions(query, userCountry),
     [query, userCountry]
   );
+
+  // Live YouTube-style intelligent search autocomplete (zero API key / zero quota)
+  useEffect(() => {
+    const q = query.trim();
+    if (offlineMode || q.length < 2) {
+      setYtPredictions([]);
+      return;
+    }
+    let alive = true;
+    const t = setTimeout(() => {
+      void fetchYouTubeAutocomplete(q, userCountry, 7).then((preds) => {
+        if (alive) setYtPredictions(preds);
+      });
+    }, 140);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [query, offlineMode, userCountry]);
+
+  const combinedAutocomplete = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return Array.from(new Set([...ytPredictions, ...smartSuggestions]))
+      .filter((s) => s.toLowerCase() !== q)
+      .slice(0, 7);
+  }, [query, smartSuggestions, ytPredictions]);
+
+  const applySuggestion = (term: string) => {
+    setQuery(term);
+    setRecentSearches(saveRecentSearch(term));
+    setInputFocused(false);
+  };
 
   const localResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -74,9 +115,12 @@ export function SearchView({
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true);
+      setRecentSearches(saveRecentSearch(q));
       Promise.all([
         searchAllCatalogs(q, ctrl.signal, userCountry),
-        searchPodcasts(q, userCountry, 16, ctrl.signal).catch(() => [] as PodcastShow[]),
+        searchPodcasts(q, userCountry, 24, ctrl.signal, youtubeApiKey).catch(
+          () => [] as PodcastShow[]
+        ),
       ])
         .then(([res, podRes]) => {
           setTracks(res.tracks);
@@ -96,7 +140,7 @@ export function SearchView({
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, offlineMode, userCountry]);
+  }, [query, offlineMode, userCountry, youtubeApiKey]);
 
   const trimmed = query.trim();
   const displayedTracks = useMemo(() => {
@@ -116,11 +160,13 @@ export function SearchView({
           <input
             type="search"
             value={query}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setTimeout(() => setInputFocused(false), 180)}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               offlineMode
                 ? 'Search your offline library...'
-                : 'What do you want to listen to? (Balti, Samara...)'
+                : 'What do you want to listen to? (Abulsadiq, Balti, PNL...)'
             }
             className="w-full h-11 pl-11 pr-10 rounded-[6px] bg-white text-[#121212] placeholder:text-[#535353] text-[15px] font-medium focus:outline-none shadow-sm"
           />
@@ -133,6 +179,24 @@ export function SearchView({
             >
               <X className="w-5 h-5" />
             </button>
+          )}
+
+          {/* YouTube-Style Live Predictive Autocomplete Dropdown */}
+          {!offlineMode && inputFocused && trimmed.length >= 2 && combinedAutocomplete.length > 0 && (
+            <div className="absolute left-0 right-0 top-12 z-30 rounded-[10px] bg-[#1e1e1e] border border-white/15 shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
+              {combinedAutocomplete.map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applySuggestion(term)}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-white/10 active:bg-white/15 transition"
+                >
+                  <SearchIcon className="w-4 h-4 text-[#b3b3b3] shrink-0" />
+                  <span className="text-[13.5px] font-medium text-white truncate">{term}</span>
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
@@ -211,23 +275,58 @@ export function SearchView({
       </div>
 
       {!trimmed ? (
-        <div className="px-4 pt-2 space-y-3">
-          <h2 className="text-[16px] font-bold">Browse all</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            {BROWSE_GENRES.map((genre) => (
-              <button
-                key={genre.id}
-                type="button"
-                onClick={() => onNavigate({ kind: 'genre', genre })}
-                style={{ backgroundColor: genre.color }}
-                className="relative h-24 rounded-[8px] p-3.5 text-left overflow-hidden active:scale-[0.97] hover:brightness-110 transition shadow-md"
-              >
-                <span className="text-[15.5px] font-extrabold text-white leading-tight block pr-6">
-                  {genre.label}
-                </span>
-                <div className="w-16 h-16 rounded-[6px] bg-black/25 border border-white/10 rotate-[25deg] absolute -bottom-3 -right-2 shadow-xl" />
-              </button>
-            ))}
+        <div className="px-4 pt-2 space-y-5">
+          {recentSearches.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#b3b3b3]">
+                Recent Searches
+              </p>
+              <div className="space-y-1">
+                {recentSearches.map((term) => (
+                  <div
+                    key={term}
+                    className="flex items-center justify-between gap-2 rounded-[6px] hover:bg-white/[0.06] px-2 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applySuggestion(term)}
+                      className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
+                    >
+                      <Clock className="w-4 h-4 text-[#b3b3b3] shrink-0" />
+                      <span className="text-sm font-medium text-white truncate">{term}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${term}`}
+                      onClick={() => setRecentSearches(removeRecentSearch(term))}
+                      className="w-7 h-7 flex items-center justify-center text-[#b3b3b3] hover:text-white"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <h2 className="text-[16px] font-bold">Browse all</h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {BROWSE_GENRES.map((genre) => (
+                <button
+                  key={genre.id}
+                  type="button"
+                  onClick={() => onNavigate({ kind: 'genre', genre })}
+                  style={{ backgroundColor: genre.color }}
+                  className="relative h-24 rounded-[8px] p-3.5 text-left overflow-hidden active:scale-[0.97] hover:brightness-110 transition shadow-md"
+                >
+                  <span className="text-[15.5px] font-extrabold text-white leading-tight block pr-6">
+                    {genre.label}
+                  </span>
+                  <div className="w-16 h-16 rounded-[6px] bg-black/25 border border-white/10 rotate-[25deg] absolute -bottom-3 -right-2 shadow-xl" />
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       ) : offlineMode ? (
@@ -290,10 +389,49 @@ export function SearchView({
                 </div>
               )}
 
+              {/* Matching Podcasts & Storytelling Channels (e.g. Abulsadiq, قصص رون) surfaced right in All results */}
+              {filter === 'all' && podcasts.length > 0 && (
+                <div className="px-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#b3b3b3]">
+                      <Podcast className="w-3.5 h-3.5 text-[#1ed760]" />
+                      <span>Podcasts &amp; Channels</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFilter('podcasts')}
+                      className="text-xs font-bold text-[#1ed760] hover:underline"
+                    >
+                      See all ({podcasts.length})
+                    </button>
+                  </div>
+                  <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                    {podcasts.slice(0, 6).map((show) => (
+                      <button
+                        key={show.id}
+                        type="button"
+                        onClick={() => onNavigate({ kind: 'podcast', podcast: show })}
+                        className="w-[132px] shrink-0 text-left space-y-1.5 rounded-[8px] p-1.5 bg-white/[0.04] hover:bg-[#1f1f1f] transition active:scale-[0.97]"
+                      >
+                        <img
+                          src={show.artwork || FALLBACK_ARTWORK}
+                          alt={show.title}
+                          className="w-full aspect-square rounded-[6px] object-cover bg-[#282828]"
+                        />
+                        <p className="text-xs font-semibold text-white truncate">{show.title}</p>
+                        <p className="text-[11px] text-[#b3b3b3] truncate">{show.author}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {displayedTracks.length === 0 ? (
-                <p className="text-sm text-[#b3b3b3] text-center py-12">
-                  No tracks found for "{trimmed}".
-                </p>
+                podcasts.length === 0 && (
+                  <p className="text-sm text-[#b3b3b3] text-center py-12">
+                    No tracks found for "{trimmed}".
+                  </p>
+                )
               ) : (
                 <div>
                   {displayedTracks.map((track, idx) => (

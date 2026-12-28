@@ -1,13 +1,24 @@
+import type { PodcastShow, Track } from '../types/music';
+
+export const MIN_VERIFIED_VIEWS = 70_000;
+export const MIN_VERIFIED_SUBSCRIBERS = 100_000;
+
 export interface YouTubeSearchResult {
   videoIds: string[];
   error?: string;
 }
 
 interface SearchSnippetItem {
-  id?: { videoId?: string };
+  id?: { videoId?: string; channelId?: string };
   snippet?: {
     title?: string;
     channelTitle?: string;
+    channelId?: string;
+    thumbnails?: {
+      high?: { url?: string };
+      medium?: { url?: string };
+      default?: { url?: string };
+    };
   };
 }
 
@@ -16,6 +27,12 @@ interface VideoDetailItem {
   snippet?: {
     title?: string;
     channelTitle?: string;
+    channelId?: string;
+    thumbnails?: {
+      maxres?: { url?: string };
+      high?: { url?: string };
+      medium?: { url?: string };
+    };
   };
   status?: {
     embeddable?: boolean;
@@ -37,12 +54,32 @@ interface VideoDetailItem {
   };
 }
 
+interface ChannelDetailItem {
+  id?: string;
+  snippet?: {
+    title?: string;
+    description?: string;
+    thumbnails?: {
+      high?: { url?: string };
+      medium?: { url?: string };
+      default?: { url?: string };
+    };
+  };
+  statistics?: {
+    subscriberCount?: string;
+    hiddenSubscriberCount?: boolean;
+    videoCount?: string;
+  };
+}
+
 interface CandidateMeta {
   id: string;
   title: string;
   channelTitle: string;
+  channelId?: string;
   durationSec?: number;
   viewCount?: number;
+  subscriberCount?: number;
 }
 
 const ytCache = new Map<string, YouTubeSearchResult>();
@@ -282,9 +319,12 @@ function scoreCandidateMatch(
     if (artistMatch.inTitle) score += 30;
   }
 
-  // Popularity tie-breaker (official songs have 100k-50M views vs tiny fan re-uploads)
+  // Popularity tie-breaker (official songs have 100k-50M views & >100k channel subscribers)
   if (typeof candidate.viewCount === 'number' && candidate.viewCount > 0) {
     score += Math.round(Math.log10(candidate.viewCount + 1) * 18);
+  }
+  if (typeof candidate.subscriberCount === 'number' && candidate.subscriberCount > 0) {
+    score += Math.round(Math.log10(candidate.subscriberCount + 1) * 20);
   }
 
   const rawTitleLower = candidate.title.toLowerCase();
@@ -303,6 +343,29 @@ function scoreCandidateMatch(
   }
 
   return score;
+}
+
+function meetsAuthorityThreshold(candidate: CandidateMeta, requestedArtist: string): boolean {
+  const hasViewsData = typeof candidate.viewCount === 'number';
+  const hasSubsData = typeof candidate.subscriberCount === 'number';
+  // If statistics were not returned (e.g. partial API/mock response), don't drop the video
+  if (!hasViewsData && !hasSubsData) return true;
+
+  const viewsOk = !hasViewsData || (candidate.viewCount as number) >= MIN_VERIFIED_VIEWS;
+  const isOfficialTopic =
+    candidate.channelTitle.toLowerCase().endsWith(' - topic') &&
+    matchesPrimaryArtist(
+      normalizeMatchText(candidate.title),
+      normalizeMatchText(candidate.channelTitle),
+      requestedArtist
+    ).inChannel;
+
+  const subsOk =
+    !hasSubsData ||
+    (candidate.subscriberCount as number) >= MIN_VERIFIED_SUBSCRIBERS ||
+    isOfficialTopic;
+
+  return viewsOk && subsOk;
 }
 
 function isRegionBlocked(item: VideoDetailItem, countryCode?: string): boolean {
@@ -339,6 +402,7 @@ async function verifyAndRankCandidates(
       id,
       title: item.snippet?.title || '',
       channelTitle: item.snippet?.channelTitle || '',
+      channelId: item.snippet?.channelId,
     });
     orderedIds.push(id);
   }
@@ -372,6 +436,7 @@ async function verifyAndRankCandidates(
             id,
             title: v.snippet?.title || prev?.title || '',
             channelTitle: v.snippet?.channelTitle || prev?.channelTitle || '',
+            channelId: v.snippet?.channelId || prev?.channelId,
             durationSec: parseIso8601Duration(v.contentDetails?.duration),
             viewCount: Number.isFinite(parsedViews) ? parsedViews : undefined,
           });
@@ -383,7 +448,38 @@ async function verifyAndRankCandidates(
     // Gracefully fall back to search.list candidates if videos.list fails
   }
 
-  const scored: { id: string; score: number }[] = [];
+  // 1 quota unit batch check via channels.list to fetch exact channel subscriberCount (>100K filter)
+  const channelIds = Array.from(
+    new Set(verifiedList.map((c) => c.channelId).filter((cid): cid is string => Boolean(cid)))
+  );
+  if (channelIds.length > 0) {
+    try {
+      const chUrl = new URL('https://www.googleapis.com/youtube/v3/channels');
+      chUrl.searchParams.set('part', 'statistics');
+      chUrl.searchParams.set('id', channelIds.join(','));
+      chUrl.searchParams.set('key', apiKey);
+      const chRes = await fetch(chUrl.toString(), { signal });
+      if (chRes.ok) {
+        const chJson = (await chRes.json()) as { items?: ChannelDetailItem[] };
+        const subMap = new Map<string, number>();
+        for (const ch of chJson.items || []) {
+          if (ch.id && ch.statistics?.subscriberCount !== undefined) {
+            const subs = Number(ch.statistics.subscriberCount);
+            if (Number.isFinite(subs)) subMap.set(ch.id, subs);
+          }
+        }
+        verifiedList = verifiedList.map((c) =>
+          c.channelId && subMap.has(c.channelId)
+            ? { ...c, subscriberCount: subMap.get(c.channelId) }
+            : c
+        );
+      }
+    } catch {
+      // Gracefully continue if channels.list fails
+    }
+  }
+
+  const scored: { meta: CandidateMeta; score: number }[] = [];
   for (const c of verifiedList) {
     const s = scoreCandidateMatch(
       c,
@@ -393,12 +489,35 @@ async function verifyAndRankCandidates(
       allowLiveOrAcoustic
     );
     if (s !== null) {
-      scored.push({ id: c.id, score: s });
+      scored.push({ meta: c, score: s });
     }
   }
 
   scored.sort((a, b) => b.score - a.score);
-  return scored.map((s) => s.id);
+
+  // Enforce high-authority quality gate: >70,000 views AND channel >100,000 subscribers (or official Topic)
+  const highAuthority = scored.filter((item) =>
+    meetsAuthorityThreshold(item.meta, requestedArtist)
+  );
+  if (highAuthority.length > 0) {
+    return highAuthority.map((s) => s.meta.id);
+  }
+
+  // Safety net for brand-new underground releases that haven't reached 70K views yet:
+  // only allow uploads from the verified artist's own channel rather than tiny random re-uploaders
+  const officialArtistOnly = scored.filter(
+    (item) =>
+      matchesPrimaryArtist(
+        normalizeMatchText(item.meta.title),
+        normalizeMatchText(item.meta.channelTitle),
+        requestedArtist
+      ).inChannel
+  );
+  if (officialArtistOnly.length > 0) {
+    return officialArtistOnly.map((s) => s.meta.id);
+  }
+
+  return scored.map((s) => s.meta.id);
 }
 
 async function runYouTubeSearchQuery(
@@ -623,4 +742,160 @@ export function loadYouTubeIframeApi(): Promise<void> {
   }
 
   return ytApiPromise;
+}
+
+/**
+ * Search YouTube for storytelling / podcast channels (e.g. Abulsadiq - ابو الصادق, الدحيح, فارس عاشور)
+ * strictly enforcing >100,000 subscribers so only official high-authority channels appear.
+ */
+export async function searchYouTubePodcastShows(
+  query: string,
+  apiKey: string,
+  limit = 10,
+  signal?: AbortSignal
+): Promise<PodcastShow[]> {
+  const trimmedKey = apiKey.trim();
+  const q = query.trim();
+  if (!trimmedKey || !q) return [];
+
+  try {
+    const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+    searchUrl.searchParams.set('part', 'snippet');
+    searchUrl.searchParams.set('type', 'channel');
+    searchUrl.searchParams.set('maxResults', String(Math.min(15, limit + 5)));
+    searchUrl.searchParams.set('q', q);
+    searchUrl.searchParams.set('key', trimmedKey);
+
+    const res = await fetch(searchUrl.toString(), { signal });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { items?: SearchSnippetItem[] };
+    const channelIds = Array.from(
+      new Set(
+        (json.items || [])
+          .map((i) => i.id?.channelId || i.snippet?.channelId)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    if (channelIds.length === 0) return [];
+
+    const chUrl = new URL('https://www.googleapis.com/youtube/v3/channels');
+    chUrl.searchParams.set('part', 'snippet,statistics');
+    chUrl.searchParams.set('id', channelIds.join(','));
+    chUrl.searchParams.set('key', trimmedKey);
+
+    const chRes = await fetch(chUrl.toString(), { signal });
+    if (!chRes.ok) return [];
+    const chJson = (await chRes.json()) as { items?: ChannelDetailItem[] };
+
+    const shows: PodcastShow[] = [];
+    for (const ch of chJson.items || []) {
+      if (!ch.id || !ch.snippet?.title) continue;
+      const subs = Number(ch.statistics?.subscriberCount || 0);
+      if (subs < MIN_VERIFIED_SUBSCRIBERS) continue;
+
+      const thumb =
+        ch.snippet.thumbnails?.high?.url ||
+        ch.snippet.thumbnails?.medium?.url ||
+        ch.snippet.thumbnails?.default?.url ||
+        '';
+      shows.push({
+        id: `yt-podcast-${ch.id}`,
+        title: ch.snippet.title.trim(),
+        author: `${Math.round(subs / 1000).toLocaleString()}K subscribers • YouTube Podcast`,
+        artwork: thumb,
+        feedUrl: '',
+        youtubeChannelId: ch.id,
+        subscriberCount: subs,
+        genre: 'Storytelling & Podcast',
+        episodeCount: Number(ch.statistics?.videoCount || 0) || undefined,
+      });
+    }
+
+    return shows
+      .sort((a, b) => (b.subscriberCount || 0) - (a.subscriberCount || 0))
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetch full-length storytelling / podcast episodes from a YouTube creator channel
+ * (filtering to >70,000 views, embeddable, non-age-restricted, and >= 90s full episodes).
+ */
+export async function fetchYouTubePodcastEpisodes(
+  channelId: string,
+  showTitle: string,
+  apiKey: string,
+  limit = 25,
+  signal?: AbortSignal
+): Promise<Track[]> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey || !channelId) return [];
+
+  try {
+    const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+    searchUrl.searchParams.set('part', 'snippet');
+    searchUrl.searchParams.set('channelId', channelId);
+    searchUrl.searchParams.set('type', 'video');
+    searchUrl.searchParams.set('order', 'viewCount');
+    searchUrl.searchParams.set('videoEmbeddable', 'true');
+    searchUrl.searchParams.set('maxResults', String(Math.min(30, limit + 5)));
+    searchUrl.searchParams.set('key', trimmedKey);
+
+    const res = await fetch(searchUrl.toString(), { signal });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { items?: SearchSnippetItem[] };
+    const ids = Array.from(
+      new Set((json.items || []).map((i) => i.id?.videoId).filter((id): id is string => Boolean(id)))
+    );
+    if (ids.length === 0) return [];
+
+    const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+    detailsUrl.searchParams.set('part', 'status,contentDetails,snippet,statistics');
+    detailsUrl.searchParams.set('id', ids.join(','));
+    detailsUrl.searchParams.set('key', trimmedKey);
+
+    const detailsRes = await fetch(detailsUrl.toString(), { signal });
+    if (!detailsRes.ok) return [];
+    const detailsJson = (await detailsRes.json()) as { items?: VideoDetailItem[] };
+
+    const allValid: Track[] = [];
+    for (const v of detailsJson.items || []) {
+      if (!v.id || !v.snippet?.title) continue;
+      if (v.status?.embeddable === false) continue;
+      if (v.status?.privacyStatus && v.status.privacyStatus !== 'public') continue;
+      if (v.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted') continue;
+
+      const duration = parseIso8601Duration(v.contentDetails?.duration) || 0;
+      if (duration > 0 && duration < 90) continue; // Skip YouTube Shorts
+
+      const views = Number(v.statistics?.viewCount || 0);
+      const art =
+        v.snippet.thumbnails?.maxres?.url ||
+        v.snippet.thumbnails?.high?.url ||
+        v.snippet.thumbnails?.medium?.url ||
+        '';
+
+      allValid.push({
+        id: `yt-ep-${v.id}`,
+        title: v.snippet.title.trim(),
+        artist: v.snippet.channelTitle || showTitle,
+        album: showTitle,
+        artwork: art,
+        duration,
+        genre: 'Podcast',
+        playCount: Number.isFinite(views) ? views : undefined,
+        source: 'youtube',
+        isLive: false,
+        isPreview: false,
+        youtubeVideoId: v.id,
+      });
+    }
+
+    const highViewEpisodes = allValid.filter((t) => (t.playCount || 0) >= MIN_VERIFIED_VIEWS);
+    return (highViewEpisodes.length > 0 ? highViewEpisodes : allValid).slice(0, limit);
+  } catch {
+    return [];
+  }
 }

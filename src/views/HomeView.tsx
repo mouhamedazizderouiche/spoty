@@ -86,7 +86,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
       getTrendingTracks('Hip-Hop/Rap', 12, ctrl.signal),
       getTrendingTracks('Electronic', 12, ctrl.signal),
       getTrendingPlaylists(10, ctrl.signal),
-      getPopularPodcasts(userCountry, 16, ctrl.signal),
+      getPopularPodcasts(userCountry, 24, ctrl.signal, youtubeApiKey),
     ]).then(([rad, reg, tr, ug, hh, el, pl, pod]) => {
       if (ctrl.signal.aborted) return;
       if (rad.status === 'fulfilled') setLocalRadio(rad.value);
@@ -118,7 +118,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     }
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      void searchPodcasts(q, userCountry, 20, ctrl.signal).then((res) => {
+      void searchPodcasts(q, userCountry, 24, ctrl.signal, youtubeApiKey).then((res) => {
         if (!ctrl.signal.aborted) setPodcastSearchResults(res);
       });
     }, 320);
@@ -126,7 +126,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [podcastQuery, userCountry]);
+  }, [podcastQuery, userCountry, youtubeApiKey]);
 
   const quickPicks = [
     {
@@ -512,7 +512,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
                     type="search"
                     value={podcastQuery}
                     onChange={(e) => setPodcastQuery(e.target.value)}
-                    placeholder="Search any podcast (قصص رون, rap, tech...)"
+                    placeholder="Search podcasts & channels (Abulsadiq, قصص رون, فنجان...)"
                     className="w-full pl-9 pr-3 py-2 rounded-full bg-[#1f1f1f] text-xs text-white placeholder:text-[#b3b3b3] border border-white/10 focus:border-[#1ed760] focus:outline-none"
                   />
                 </div>

@@ -20,8 +20,15 @@ export async function downloadTrack(
   if (track.isLive || track.source === 'radio') {
     throw new Error('Live radio streams cannot be downloaded offline.');
   }
-  if (track.source === 'deezer' || track.source === 'itunes' || track.isPreview) {
-    throw new Error('Only full-length Audius, Internet Archive, and imported MP3 tracks can be downloaded offline (30s previews are disabled).');
+  if (
+    track.source === 'deezer' ||
+    track.source === 'itunes' ||
+    track.source === 'youtube' ||
+    track.isPreview
+  ) {
+    throw new Error(
+      'Offline downloads work for full-length RSS Podcasts, Audius tracks, Internet Archive, and imported MP3s (YouTube streams cannot be downloaded).'
+    );
   }
 
   let streamUrl = track.streamUrl;

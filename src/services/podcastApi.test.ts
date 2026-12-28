@@ -16,8 +16,8 @@ describe('podcastApi', () => {
     expect(parsePodcastDuration('1800')).toBe(1800);
   });
 
-  it('searches podcasts via free iTunes Podcast API', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+  it('searches podcasts via free multi-storefront iTunes Podcast API', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(
         JSON.stringify({
           results: [

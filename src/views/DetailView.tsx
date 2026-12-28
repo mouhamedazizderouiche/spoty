@@ -93,11 +93,15 @@ export function DetailView({ route, onBack }: DetailViewProps) {
       setArtwork(show.artwork || FALLBACK_ARTWORK);
       setTracks([]);
       setLoading(true);
-      fetchPodcastEpisodes(show, 40, ctrl.signal)
+      fetchPodcastEpisodes(show, 40, ctrl.signal, youtubeApiKey)
         .then((episodes) => {
           if (ctrl.signal.aborted) return;
           setTracks(episodes);
-          setSubtitle(`${show.author} • ${episodes.length} episodes • Free Offline Download`);
+          setSubtitle(
+            show.youtubeChannelId
+              ? `${show.author} • ${episodes.length} episodes (>70K views)`
+              : `${show.author} • ${episodes.length} episodes • Free Offline Download`
+          );
           setLoading(false);
         })
         .catch(() => {

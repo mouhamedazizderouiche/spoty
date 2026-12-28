@@ -8,7 +8,7 @@ export interface Track {
   duration: number;
   genre?: string;
   playCount?: number;
-  source: 'audius' | 'itunes' | 'deezer' | 'archive' | 'radio' | 'podcast' | 'local';
+  source: 'audius' | 'itunes' | 'deezer' | 'archive' | 'radio' | 'podcast' | 'youtube' | 'local';
   isPreview?: boolean;
   isLive?: boolean;
   archiveId?: string;
@@ -66,6 +66,8 @@ export interface PodcastShow {
   author: string;
   artwork: string;
   feedUrl: string;
+  youtubeChannelId?: string;
+  subscriberCount?: number;
   genre?: string;
   episodeCount?: number;
 }

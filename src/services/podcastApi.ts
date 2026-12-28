@@ -1,5 +1,9 @@
 import type { PodcastShow, Track } from '../types/music';
 import { FALLBACK_ARTWORK } from './audiusApi';
+import {
+  fetchYouTubePodcastEpisodes,
+  searchYouTubePodcastShows,
+} from './youtubeApi';
 
 interface ItunesPodcastRaw {
   collectionId?: number;
@@ -12,6 +16,47 @@ interface ItunesPodcastRaw {
   feedUrl?: string;
   primaryGenreName?: string;
   trackCount?: number;
+}
+
+// Arabic/Latin & MENA podcast creator alias expansion so Latin spellings (e.g. "Abulsadiq")
+// immediately match both Arabic RSS shows & YouTube storytelling channels
+const PODCAST_QUERY_ALIASES: Record<string, string[]> = {
+  abulsadiq: ['Abulsadiq - ابو الصادق', 'ابو الصادق', 'Abu Sadiq'],
+  abousadiq: ['Abulsadiq - ابو الصادق', 'ابو الصادق', 'Abu Sadiq'],
+  abosadiq: ['Abulsadiq - ابو الصادق', 'ابو الصادق'],
+  abualsadiq: ['Abulsadiq - ابو الصادق', 'ابو الصادق'],
+  qisas: ['قصص', 'قصص رون'],
+  qisasron: ['قصص رون'],
+  finjan: ['فنجان مع عبدالرحمن أبومالح', 'فنجان'],
+  fenjan: ['فنجان'],
+  bedoonwaraq: ['بدون ورق'],
+  bidounwaraq: ['بدون ورق'],
+  daheeh: ['الدحيح', 'Al Daheeh'],
+  eldaheeh: ['الدحيح'],
+  fareshour: ['فارس عاشور'],
+  faresashour: ['فارس عاشور'],
+  thmanyah: ['ثمانية'],
+  takhayaal: ['تخيل بودكاست'],
+  abjora: ['أبجورة'],
+  morb3: ['مربع'],
+};
+
+function expandPodcastQuery(rawQuery: string): string[] {
+  const q = rawQuery.trim();
+  if (!q) return [];
+  const compact = q
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+  const variants = new Set<string>([q]);
+  if (PODCAST_QUERY_ALIASES[compact]) {
+    for (const v of PODCAST_QUERY_ALIASES[compact]) variants.add(v);
+  }
+  // Auto-split merged "abul..." / "abou..." / "abu..." prefixes (e.g. Abulsadiq -> Abu Sadiq)
+  if (/^ab(?:ul|ou|o|u)[a-z]{3,}$/i.test(compact)) {
+    const rest = compact.replace(/^ab(?:ul|ou|o|u)/i, '');
+    variants.add(`Abu ${rest}`);
+  }
+  return Array.from(variants);
 }
 
 function mapItunesPodcast(raw: ItunesPodcastRaw): PodcastShow | null {
@@ -33,27 +78,23 @@ function mapItunesPodcast(raw: ItunesPodcastRaw): PodcastShow | null {
   };
 }
 
-export async function searchPodcasts(
-  query: string,
-  countryCode = 'TN',
-  limit = 18,
+async function fetchItunesPodcastBatch(
+  term: string,
+  storefront: string,
+  limit: number,
   signal?: AbortSignal
 ): Promise<PodcastShow[]> {
-  const q = query.trim();
-  if (!q) return [];
-  const country = /^[A-Z]{2}$/i.test(countryCode) ? countryCode.toUpperCase() : 'US';
-  const url = `https://itunes.apple.com/search?media=podcast&entity=podcast&country=${encodeURIComponent(country)}&limit=${limit}&term=${encodeURIComponent(q)}`;
+  const url = `https://itunes.apple.com/search?media=podcast&entity=podcast&country=${encodeURIComponent(
+    storefront
+  )}&limit=${limit}&term=${encodeURIComponent(term)}`;
   try {
     const res = await fetch(url, { signal });
     if (!res.ok) return [];
     const json = (await res.json()) as { results?: ItunesPodcastRaw[] };
-    const seen = new Set<string>();
     const out: PodcastShow[] = [];
     for (const item of json.results || []) {
       const mapped = mapItunesPodcast(item);
-      if (!mapped || seen.has(mapped.id)) continue;
-      seen.add(mapped.id);
-      out.push(mapped);
+      if (mapped) out.push(mapped);
     }
     return out;
   } catch {
@@ -61,28 +102,108 @@ export async function searchPodcasts(
   }
 }
 
+/**
+ * Multi-storefront Podcast Search (user country + US + SA) with Arabic/Latin alias expansion
+ * AND YouTube Storytelling/Podcast channels (>100,000 subscribers, e.g. Abulsadiq - ابو الصادق).
+ */
+export async function searchPodcasts(
+  query: string,
+  countryCode = 'TN',
+  limit = 24,
+  signal?: AbortSignal,
+  youtubeApiKey = ''
+): Promise<PodcastShow[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const country = /^[A-Z]{2}$/i.test(countryCode) ? countryCode.toUpperCase() : 'US';
+  const variants = expandPodcastQuery(q);
+  const storefronts = Array.from(new Set([country, 'US', 'SA'])).slice(0, 2);
+
+  const tasks: Promise<PodcastShow[]>[] = [];
+  for (const term of variants.slice(0, 2)) {
+    for (const sf of storefronts) {
+      tasks.push(fetchItunesPodcastBatch(term, sf, 12, signal));
+    }
+  }
+
+  // Also search high-authority YouTube storytelling/podcast channels (>100K subscribers)
+  if (youtubeApiKey.trim()) {
+    tasks.push(searchYouTubePodcastShows(variants[0], youtubeApiKey, 8, signal));
+    if (variants[1]) {
+      tasks.push(searchYouTubePodcastShows(variants[1], youtubeApiKey, 6, signal));
+    }
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  const seen = new Set<string>();
+  const ytShows: PodcastShow[] = [];
+  const rssShows: PodcastShow[] = [];
+
+  for (const r of settled) {
+    if (r.status !== 'fulfilled') continue;
+    for (const show of r.value) {
+      const dedupeKey = `${show.id}::${show.title.toLowerCase()}`;
+      if (seen.has(show.id) || seen.has(dedupeKey)) continue;
+      seen.add(show.id);
+      seen.add(dedupeKey);
+      if (show.youtubeChannelId) ytShows.push(show);
+      else rssShows.push(show);
+    }
+  }
+
+  // Prioritize exact-name YouTube creators (e.g. Abulsadiq) alongside matching RSS podcasts
+  const qLower = q.toLowerCase();
+  const combined = [...ytShows, ...rssShows].sort((a, b) => {
+    const aExact = a.title.toLowerCase().includes(qLower) ? 1 : 0;
+    const bExact = b.title.toLowerCase().includes(qLower) ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    return (b.subscriberCount || 0) - (a.subscriberCount || 0);
+  });
+
+  return combined.slice(0, limit);
+}
+
 const REGION_PODCAST_SEEDS: Record<string, string[]> = {
-  TN: ['قصص', 'تونس', 'arabic podcast', 'rap'],
-  MA: ['قصص', 'maroc', 'arabic podcast'],
-  DZ: ['قصص', 'algerie', 'arabic podcast'],
-  EG: ['قصص', 'بودكاست عربي', 'مصر'],
-  SA: ['بودكاست', 'قصص', 'فنجان'],
-  FR: ['podcast france', 'rap', 'histoires'],
-  US: ['music podcast', 'comedy', 'technology'],
-  GB: ['bbc podcast', 'music', 'stories'],
+  TN: ['قصص رون', 'فنجان', 'بدون ورق', 'تونس', 'خرافات', 'تخيل بودكاست'],
+  MA: ['قصص رون', 'فنجان', 'بدون ورق', 'maroc', 'خرافات'],
+  DZ: ['قصص رون', 'فنجان', 'بدون ورق', 'algerie', 'خرافات'],
+  EG: ['فنجان', 'بدون ورق', 'قصص رون', 'بودكاست عربي', 'خرافات'],
+  SA: ['فنجان', 'بدون ورق', 'ثمانية', 'قصص رون', 'مربع'],
+  FR: ['podcast france', 'affaires sensibles', 'rap', 'histoires', 'hondelatte'],
+  US: ['joe rogan', 'huberman lab', 'lex fridman', 'music podcast', 'true crime'],
+  GB: ['bbc podcast', 'diary of a ceo', 'music', 'stories'],
+};
+
+const YOUTUBE_STORYTELLING_SEEDS: Record<string, string[]> = {
+  TN: ['Abulsadiq ابو الصادق', 'الدحيح', 'فارس عاشور'],
+  MA: ['Abulsadiq ابو الصادق', 'الدحيح', 'فارس عاشور'],
+  DZ: ['Abulsadiq ابو الصادق', 'الدحيح', 'فارس عاشور'],
+  EG: ['الدحيح', 'Abulsadiq ابو الصادق', 'فارس عاشور'],
+  SA: ['Abulsadiq ابو الصادق', 'ثمانية فنجان', 'الدحيح'],
+  FR: ['Legend Guillaume Pley', 'Thinkerview'],
+  US: ['Joe Rogan Experience', 'Lex Fridman'],
 };
 
 export async function getPopularPodcasts(
   countryCode = 'TN',
-  limit = 16,
-  signal?: AbortSignal
+  limit = 24,
+  signal?: AbortSignal,
+  youtubeApiKey = ''
 ): Promise<PodcastShow[]> {
   const code = countryCode.toUpperCase();
   const seeds = REGION_PODCAST_SEEDS[code] || REGION_PODCAST_SEEDS.US;
-  const batches = await Promise.allSettled(
-    seeds.slice(0, 2).map((term) => searchPodcasts(term, code, 10, signal))
-  );
+  const tasks: Promise<PodcastShow[]>[] = seeds
+    .slice(0, 5)
+    .map((term) => fetchItunesPodcastBatch(term, 'US', 6, signal));
 
+  if (youtubeApiKey.trim()) {
+    const ytSeeds = YOUTUBE_STORYTELLING_SEEDS[code] || YOUTUBE_STORYTELLING_SEEDS.US;
+    for (const term of ytSeeds.slice(0, 2)) {
+      tasks.push(searchYouTubePodcastShows(term, youtubeApiKey, 3, signal));
+    }
+  }
+
+  const batches = await Promise.allSettled(tasks);
   const seen = new Set<string>();
   const shows: PodcastShow[] = [];
   for (const b of batches) {
@@ -131,7 +252,11 @@ function parseRssXmlEpisodes(xmlText: string, show: PodcastShow, limit: number):
     const imgMatch = block.match(/<itunes:image[^>]+href=["']([^"']+)["']/i);
     const pubMatch = block.match(/<pubDate>([^<]+)<\/pubDate>/i);
     const pubLabel = pubMatch?.[1]
-      ? new Date(pubMatch[1]).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+      ? new Date(pubMatch[1]).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
       : '';
 
     items.push({
@@ -153,15 +278,29 @@ function parseRssXmlEpisodes(xmlText: string, show: PodcastShow, limit: number):
 }
 
 /**
- * Fetches full-length MP3/M4A podcast episodes directly from the show's official public RSS feed,
- * with automatic fallback to rss2json if a feed restricts browser CORS headers.
+ * Fetches full-length episodes for EITHER:
+ * - A YouTube Storytelling / Podcast Channel (e.g. Abulsadiq - ابو الصادق, >70K views)
+ * - An official public RSS Podcast feed (MP3/M4A episodes with legal offline download)
  */
 export async function fetchPodcastEpisodes(
   show: PodcastShow,
   limit = 40,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  youtubeApiKey = ''
 ): Promise<Track[]> {
-  // 1. Direct RSS XML fetch (works on native iOS WKWebView & CORS-friendly hosts like Anchor/BBC/Podbean)
+  if (show.youtubeChannelId && youtubeApiKey.trim()) {
+    return fetchYouTubePodcastEpisodes(
+      show.youtubeChannelId,
+      show.title,
+      youtubeApiKey,
+      limit,
+      signal
+    );
+  }
+
+  if (!show.feedUrl) return [];
+
+  // 1. Direct RSS XML fetch (works on native iOS WKWebView & CORS-friendly hosts)
   try {
     const res = await fetch(show.feedUrl, { signal });
     if (res.ok) {
@@ -193,7 +332,11 @@ export async function fetchPodcastEpisodes(
       const streamUrl = ep.enclosure?.link?.trim();
       if (!streamUrl || !streamUrl.startsWith('http')) continue;
       const pubLabel = ep.pubDate
-        ? new Date(ep.pubDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+        ? new Date(ep.pubDate).toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })
         : '';
       tracks.push({
         id: `${show.id}-ep-${i}-${encodeURIComponent(streamUrl.slice(-24))}`,
