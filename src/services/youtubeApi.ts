@@ -177,13 +177,13 @@ function matchesPrimaryArtist(
   const compactChannel = normChannel.replace(/\s+/g, '');
   const compactTitle = normVideoTitle.replace(/\s+/g, '');
 
-  // Exact full artist match (handles both "Young Rz" and "YoungRz")
+  // Exact full artist match (handles "Young Rz", "YoungRz", "Young R.Z", "P.N.L", "PNL")
   const exactInChannel =
     hasWholeWord(normChannel, normArtist) ||
-    (compactArtist.length >= 4 && compactChannel.includes(compactArtist));
+    (compactArtist.length >= 3 && compactChannel.includes(compactArtist));
   const exactInTitle =
     hasWholeWord(normVideoTitle, normArtist) ||
-    (compactArtist.length >= 4 && compactTitle.includes(compactArtist));
+    (compactArtist.length >= 3 && compactTitle.includes(compactArtist));
 
   if (exactInChannel || exactInTitle) {
     return { matched: true, inChannel: exactInChannel, inTitle: exactInTitle };
@@ -416,7 +416,7 @@ async function runYouTubeSearchQuery(
     // YouTube Category 10 = Music (filters out reactions, vloggers, random re-uploaders server-side)
     url.searchParams.set('videoCategoryId', '10');
   }
-  url.searchParams.set('maxResults', '15');
+  url.searchParams.set('maxResults', '20');
   url.searchParams.set('q', query);
   url.searchParams.set('key', apiKey);
   if (countryCode && /^[A-Z]{2}$/i.test(countryCode)) {
@@ -481,8 +481,9 @@ export async function searchYouTubeVideoIds(
 
   const cleanTitle = stripTrackDecorations(title) || title;
   const primaryArtist = extractPrimaryArtist(artist) || artist;
-  // Pass 1: Official YouTube Music category (videoCategoryId=10) with clean artist + song title
-  // (no strict quotes that would exclude "Artist - Topic" tracks titled just "Mi Vida")
+  // Pass 1: Fetch up to 20 candidates across all categories (official singer channels STILL
+  // rank #1 via +250 channel score & view count, while embeddable lyric/audio uploads of the
+  // exact same song stay queued right behind as instant Error 150 backups).
   let result = await runYouTubeSearchQuery(
     `${primaryArtist} ${cleanTitle}`,
     title,
@@ -493,13 +494,13 @@ export async function searchYouTubeVideoIds(
     undefined,
     false,
     signal,
-    true
+    false
   );
 
-  // If Music-category search returned 0 verified matches, retry across all categories
+  // If Pass 1 returned 0 verified matches, try explicit audio/lyrics query
   if (!result.error && result.videoIds.length === 0) {
     result = await runYouTubeSearchQuery(
-      `${primaryArtist} ${cleanTitle}`,
+      `${primaryArtist} ${cleanTitle} official audio OR lyrics OR paroles`,
       title,
       artist,
       trimmedKey,

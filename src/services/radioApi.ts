@@ -146,11 +146,39 @@ function makeCuratedStation(
 
 export const INSTANT_TUNISIAN_STATIONS: Track[] = [
   makeCuratedStation(
+    'radio-tn-ifm',
+    'IFM 100.6 Tunisia',
+    'Live 24/7 • Tunis, Tunisia',
+    'Tunisian',
+    'https://live.ifm.tn/radio/8000/ifmlive'
+  ),
+  makeCuratedStation(
     'radio-tn-mosalive',
     'Mosaique FM Live',
     'Live 24/7 • Tunisia',
     'Hits',
     'https://radio.mosaiquefm.net/mosalive'
+  ),
+  makeCuratedStation(
+    'radio-tn-jawhara',
+    'Jawhara FM',
+    'Live 24/7 • Sousse, Tunisia',
+    'Tunisian',
+    'https://streaming2.toutech.net/jawharafm'
+  ),
+  makeCuratedStation(
+    'radio-tn-diwan',
+    'Diwan FM',
+    'Live 24/7 • Sfax, Tunisia',
+    'Tunisian',
+    'https://streaming.diwanfm.net/stream'
+  ),
+  makeCuratedStation(
+    'radio-tn-express',
+    'Express FM',
+    'Live 24/7 • Tunis, Tunisia',
+    'News & Music',
+    'https://expressfm.ice.infomaniak.ch/expressfm-64.mp3'
   ),
   makeCuratedStation(
     'radio-tn-mosatounsi',
@@ -181,39 +209,53 @@ export const INSTANT_TUNISIAN_STATIONS: Track[] = [
     'https://radio.mosaiquefm.net/mosadj'
   ),
   makeCuratedStation(
-    'radio-tn-jawhara',
-    'Jawhara FM',
-    'Live 24/7 • Sousse, Tunisia',
-    'Tunisian',
-    'https://streaming2.toutech.net/jawharafm'
-  ),
-  makeCuratedStation(
-    'radio-tn-ifm',
-    'IFM Tunisia',
-    'Live 24/7 • Tunis, Tunisia',
-    'Tunisian',
-    'https://live.ifm.tn/radio/8000/ifmlive'
-  ),
-  makeCuratedStation(
-    'radio-tn-diwan',
-    'Diwan FM',
-    'Live 24/7 • Sfax, Tunisia',
-    'Tunisian',
-    'https://streaming.diwanfm.net/stream'
-  ),
-  makeCuratedStation(
-    'radio-tn-express',
-    'Express FM',
-    'Live 24/7 • Tunis, Tunisia',
-    'News & Music',
-    'https://expressfm.ice.infomaniak.ch/expressfm-64.mp3'
-  ),
-  makeCuratedStation(
     'radio-tn-sabra',
     'Sabra FM',
     'Live 24/7 • Kairouan, Tunisia',
     'Tunisian',
-    'https://stream6.tanitweb.com/sabrafm'
+    'https://manager5.streamradio.fr:1905/stream'
+  ),
+  makeCuratedStation(
+    'radio-tn-zitouna',
+    'Zitouna FM',
+    'Live 24/7 • Tunisia',
+    'Quran & Culture',
+    'https://radio.radiotunisienne.tn/radiozaitouna'
+  ),
+  makeCuratedStation(
+    'radio-tn-misk',
+    'Radio Misk',
+    'Live 24/7 • Tunis, Tunisia',
+    'Indie & Music',
+    'https://live.misk.art/stream'
+  ),
+  makeCuratedStation(
+    'radio-tn-nationale',
+    'Radio Nationale',
+    'Live 24/7 • Tunisia',
+    'National',
+    'https://radio.radiotunisienne.tn/nationale'
+  ),
+  makeCuratedStation(
+    'radio-tn-rtci',
+    'RTCI Tunisia',
+    'Live 24/7 • International',
+    'Culture & Jazz',
+    'https://radio.radiotunisienne.tn/rtci'
+  ),
+  makeCuratedStation(
+    'radio-tn-jeunes',
+    'Radio Jeunes',
+    'Live 24/7 • Tunisia',
+    'Youth & Hits',
+    'https://radio.radiotunisienne.tn/jeunes'
+  ),
+  makeCuratedStation(
+    'radio-tn-monastir',
+    'Radio Monastir',
+    'Live 24/7 • Monastir, Tunisia',
+    'Regional',
+    'https://radio.radiotunisienne.tn/monastir'
   ),
   makeCuratedStation(
     'radio-tn-knooz',
@@ -230,46 +272,32 @@ export const INSTANT_TUNISIAN_STATIONS: Track[] = [
     'https://stream6.tanitweb.com/radiomed'
   ),
   makeCuratedStation(
-    'radio-tn-zitouna',
-    'Zitouna FM',
-    'Live 24/7 • Tunisia',
-    'Quran & Culture',
-    'https://stream.radiozitouna.tn/radio/8030/radio.mp3'
-  ),
-  makeCuratedStation(
-    'radio-tn-nationale',
-    'Radio Nationale',
-    'Live 24/7 • Tunisia',
-    'National',
-    'https://rtstream.tanitweb.com/nationale'
-  ),
-  makeCuratedStation(
-    'radio-tn-rtci',
-    'RTCI Tunisia',
-    'Live 24/7 • International',
-    'Culture & Jazz',
-    'https://rtstream.tanitweb.com/rtci'
-  ),
-  makeCuratedStation(
-    'radio-tn-jeunes',
-    'Radio Jeunes',
-    'Live 24/7 • Tunisia',
-    'Youth & Hits',
-    'https://rtstream.tanitweb.com/jeunes'
-  ),
-  makeCuratedStation(
-    'radio-tn-misk',
-    'Radio Misk',
-    'Live 24/7 • Tunis, Tunisia',
-    'Indie & Music',
-    'https://live.misk.art/stream'
-  ),
-  makeCuratedStation(
     'radio-tn-capfm',
     'Cap FM',
     'Live 24/7 • Cap Bon, Tunisia',
     'Tunisian',
     'https://stream6.tanitweb.com/capfm'
+  ),
+  makeCuratedStation(
+    'radio-tn-babnet',
+    'Babnet Tunisie',
+    'Live 24/7 • Tunisia',
+    'Tunisian',
+    'https://radio.babnet.net/?type=https'
+  ),
+  makeCuratedStation(
+    'radio-tn-alhayet',
+    'AlHayet FM',
+    'Live 24/7 • Kairouan, Tunisia',
+    'Tunisian',
+    'https://manager8.streamradio.fr:2885/stream'
+  ),
+  makeCuratedStation(
+    'radio-tn-elyssa',
+    'Radio Elyssa',
+    'Live 24/7 • Tunisia',
+    'Music & Hits',
+    'https://tv.elyssatv.com/radio/live.mp3'
   ),
 ];
 
@@ -341,48 +369,63 @@ async function fetchRadioBrowserJson(
 
 export async function getRadioStationsByCountry(
   countryCode = 'TN',
-  limit = 60,
+  limit = 100,
   signal?: AbortSignal
 ): Promise<Track[]> {
   const code = countryCode.toUpperCase();
   const seen = new Set<string>();
   const stations: Track[] = [];
+  let apiStations: Track[] = [];
 
   try {
     const list = await fetchRadioBrowserJson(
-      `/stations/bycountrycodeexact/${encodeURIComponent(code)}?limit=100&order=votes&reverse=true&hidebroken=true`,
+      `/stations/bycountrycodeexact/${encodeURIComponent(code)}?limit=200&order=votes&reverse=true&hidebroken=true`,
       signal
     );
 
     for (const item of list) {
       const mapped = mapStation(item);
       if (!mapped) continue;
-      const key = normalizeStationKey(mapped.title);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      stations.push(mapped);
-      if (stations.length >= limit) break;
+      apiStations.push(mapped);
     }
   } catch {
     // Fall through to curated stations when offline or Radio Browser mirrors are unreachable
   }
 
-  // Always ensure major curated Tunisian stations are included without duplicates
-  if (code === 'TN' && stations.length < limit) {
+  // For Tunisia, put iconic Tunisian FM stations FIRST (IFM, Mosaique, Jawhara, Diwan, Express,
+  // Sabra, Zitouna, Misk, Nationale, RTCI...) and enrich them with real HTTPS favicons from the live API
+  if (code === 'TN') {
     for (const curated of INSTANT_TUNISIAN_STATIONS) {
       const key = normalizeStationKey(curated.title);
-      if (seen.has(key)) continue;
+      const apiMatch = apiStations.find((a) => {
+        const ak = normalizeStationKey(a.title);
+        return ak === key || ak.includes(key) || key.includes(ak);
+      });
       seen.add(key);
-      stations.push(curated);
-      if (stations.length >= limit) break;
+      if (apiMatch) seen.add(normalizeStationKey(apiMatch.title));
+      stations.push(
+        apiMatch && apiMatch.artwork.startsWith('https://')
+          ? { ...curated, artwork: apiMatch.artwork }
+          : curated
+      );
+      if (stations.length >= limit) return stations;
     }
+  }
+
+  // Append all remaining live Radio Browser stations (up to 100 total)
+  for (const mapped of apiStations) {
+    const key = normalizeStationKey(mapped.title);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    stations.push(mapped);
+    if (stations.length >= limit) break;
   }
 
   return stations;
 }
 
 export async function getTunisianRadioStations(
-  limit = 60,
+  limit = 100,
   signal?: AbortSignal
 ): Promise<Track[]> {
   return getRadioStationsByCountry('TN', limit, signal);

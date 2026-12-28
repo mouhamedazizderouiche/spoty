@@ -5,12 +5,13 @@ import {
   FolderUp,
   Heart,
   Play,
+  Podcast,
   Radio,
   RefreshCw,
   Search,
   WifiOff,
 } from 'lucide-react';
-import type { Artist, Playlist, Track, ViewRoute } from '../types/music';
+import type { Artist, Playlist, PodcastShow, Track, ViewRoute } from '../types/music';
 import {
   FALLBACK_ARTWORK,
   getTrendingPlaylists,
@@ -23,6 +24,7 @@ import {
   getRadioStationsByCountry,
   INSTANT_TUNISIAN_STATIONS,
 } from '../services/radioApi';
+import { getPopularPodcasts, searchPodcasts } from '../services/podcastApi';
 import { getRegionProfile } from '../services/regionService';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
@@ -32,7 +34,7 @@ interface HomeViewProps {
   onNavigate: (route: ViewRoute) => void;
 }
 
-type HomePill = 'all' | 'tunisian' | 'radio' | 'full' | 'offline';
+type HomePill = 'all' | 'tunisian' | 'radio' | 'podcasts' | 'full' | 'offline';
 
 export function HomeView({ onNavigate }: HomeViewProps) {
   const { playTrack } = usePlayer();
@@ -49,6 +51,9 @@ export function HomeView({ onNavigate }: HomeViewProps) {
   const region = getRegionProfile(userCountry);
   const [pill, setPill] = useState<HomePill>('all');
   const [radioFilter, setRadioFilter] = useState('');
+  const [podcastQuery, setPodcastQuery] = useState('');
+  const [podcasts, setPodcasts] = useState<PodcastShow[]>([]);
+  const [podcastSearchResults, setPodcastSearchResults] = useState<PodcastShow[] | null>(null);
   const [localRadio, setLocalRadio] = useState<Track[]>(
     userCountry === 'TN' ? INSTANT_TUNISIAN_STATIONS : []
   );
@@ -74,14 +79,15 @@ export function HomeView({ onNavigate }: HomeViewProps) {
     setError(null);
 
     Promise.allSettled([
-      getRadioStationsByCountry(userCountry, 60, ctrl.signal),
+      getRadioStationsByCountry(userCountry, 100, ctrl.signal),
       getRegionalHighlights(userCountry, ctrl.signal),
       getTrendingTracks(undefined, 15, ctrl.signal),
       getUndergroundTracks(12, ctrl.signal),
       getTrendingTracks('Hip-Hop/Rap', 12, ctrl.signal),
       getTrendingTracks('Electronic', 12, ctrl.signal),
       getTrendingPlaylists(10, ctrl.signal),
-    ]).then(([rad, reg, tr, ug, hh, el, pl]) => {
+      getPopularPodcasts(userCountry, 16, ctrl.signal),
+    ]).then(([rad, reg, tr, ug, hh, el, pl, pod]) => {
       if (ctrl.signal.aborted) return;
       if (rad.status === 'fulfilled') setLocalRadio(rad.value);
       if (reg.status === 'fulfilled') {
@@ -94,14 +100,33 @@ export function HomeView({ onNavigate }: HomeViewProps) {
       if (hh.status === 'fulfilled') setHiphop(hh.value);
       if (el.status === 'fulfilled') setElectronic(el.value);
       if (pl.status === 'fulfilled') setPlaylists(pl.value);
+      if (pod.status === 'fulfilled') setPodcasts(pod.value);
 
-      const allFailed = [rad, reg, tr, ug, hh, el, pl].every((r) => r.status === 'rejected');
+      const allFailed = [rad, reg, tr, ug, hh, el, pl, pod].every((r) => r.status === 'rejected');
       if (allFailed) setError('Unable to reach music servers. Check your connection.');
       setLoading(false);
     });
 
     return () => ctrl.abort();
   }, [offlineMode, reloadTick, userCountry, youtubeApiKey]);
+
+  useEffect(() => {
+    const q = podcastQuery.trim();
+    if (!q) {
+      setPodcastSearchResults(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      void searchPodcasts(q, userCountry, 20, ctrl.signal).then((res) => {
+        if (!ctrl.signal.aborted) setPodcastSearchResults(res);
+      });
+    }, 320);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [podcastQuery, userCountry]);
 
   const quickPicks = [
     {
@@ -216,6 +241,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             { id: 'all', label: 'All' },
             { id: 'tunisian', label: `${region.flag} ${region.name}` },
             { id: 'radio', label: 'Live Radio 24/7' },
+            { id: 'podcasts', label: 'Podcasts' },
             { id: 'full', label: 'Full Tracks' },
             { id: 'offline', label: 'Offline' },
           ] as const
@@ -419,6 +445,113 @@ export function HomeView({ onNavigate }: HomeViewProps) {
                           <p className="text-[11.5px] text-[#b3b3b3] truncate">
                             {station.genre || 'Live FM'}
                           </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+            </section>
+          )}
+
+          {pill === 'all' && podcasts.length > 0 && (
+            <section className="space-y-3">
+              <div className="px-4 flex items-baseline justify-between gap-2">
+                <h2 className="text-[20px] font-bold tracking-tight text-white">
+                  Podcasts for {region.flag} {region.name}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setPill('podcasts')}
+                  className="text-xs font-bold text-[#1ed760] hover:underline shrink-0"
+                >
+                  See all
+                </button>
+              </div>
+              <div className="flex gap-3.5 overflow-x-auto no-scrollbar px-4 pb-1">
+                {podcasts.slice(0, 12).map((show) => (
+                  <button
+                    key={show.id}
+                    type="button"
+                    onClick={() => onNavigate({ kind: 'podcast', podcast: show })}
+                    className="group w-[148px] sm:w-[168px] shrink-0 text-left space-y-2 rounded-[8px] p-1.5 -m-1.5 hover:bg-[#1f1f1f] active:scale-[0.97] transition duration-200 focus:outline-none"
+                  >
+                    <div className="relative aspect-square rounded-[8px] overflow-hidden bg-[#1f1f1f] shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+                      <img
+                        src={show.artwork || FALLBACK_ARTWORK}
+                        alt={show.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                      <span className="absolute top-2 left-2 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-600/90 text-white shadow">
+                        PODCAST
+                      </span>
+                    </div>
+                    <div className="px-0.5">
+                      <p className="text-[14px] font-semibold text-white truncate">{show.title}</p>
+                      <p className="text-[12px] text-[#b3b3b3] truncate">{show.author}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {pill === 'podcasts' && (
+            <section className="px-4 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Podcast className="w-5 h-5 text-[#1ed760]" />
+                  <h2 className="text-[20px] font-bold tracking-tight text-white">
+                    Podcasts (Full Episodes &amp; Offline Download)
+                  </h2>
+                </div>
+                <div className="relative sm:w-72">
+                  <Search className="w-4 h-4 text-[#b3b3b3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={podcastQuery}
+                    onChange={(e) => setPodcastQuery(e.target.value)}
+                    placeholder="Search any podcast (قصص رون, rap, tech...)"
+                    className="w-full pl-9 pr-3 py-2 rounded-full bg-[#1f1f1f] text-xs text-white placeholder:text-[#b3b3b3] border border-white/10 focus:border-[#1ed760] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const list = podcastSearchResults ?? podcasts;
+                if (list.length === 0) {
+                  return (
+                    <p className="text-sm text-[#b3b3b3] py-6 text-center">
+                      No podcasts found. Try searching a show name or topic.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+                    {list.map((show) => (
+                      <button
+                        key={show.id}
+                        type="button"
+                        onClick={() => onNavigate({ kind: 'podcast', podcast: show })}
+                        className="group text-left space-y-2 rounded-[8px] p-2 bg-white/[0.03] hover:bg-[#1f1f1f] border border-white/[0.05] active:scale-[0.97] transition duration-200 focus:outline-none"
+                      >
+                        <div className="relative aspect-square rounded-[8px] overflow-hidden bg-[#181818] shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+                          <img
+                            src={show.artwork || FALLBACK_ARTWORK}
+                            alt={show.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                          />
+                          <span className="absolute top-2 left-2 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-600/90 text-white shadow">
+                            PODCAST
+                          </span>
+                        </div>
+                        <div className="px-0.5">
+                          <p className="text-[13.5px] font-semibold text-white truncate">
+                            {show.title}
+                          </p>
+                          <p className="text-[11.5px] text-[#b3b3b3] truncate">{show.author}</p>
                         </div>
                       </button>
                     ))}

@@ -38,15 +38,18 @@ describe('radioApi', () => {
 
     const stations = await getTunisianRadioStations();
     expect(stations.some((s) => s.title === 'Insecure HTTP Station')).toBe(false);
-    expect(stations[0]).toMatchObject({
-      id: 'radio-st-1',
+    // Iconic Tunisian stations like IFM 100.6 are right at the front
+    expect(stations[0].title).toContain('IFM');
+    expect(stations[0].artwork.startsWith('data:image/svg+xml')).toBe(true);
+    // Matching live API station enriches the curated entry with its real HTTPS logo
+    const mosaTounsi = stations.find((s) => s.title === 'Mosaique FM Tounsi');
+    expect(mosaTounsi).toMatchObject({
       title: 'Mosaique FM Tounsi',
       source: 'radio',
       isLive: true,
       artwork: 'https://radio.mosaiquefm.net/logo.png',
       streamUrl: 'https://radio.mosaiquefm.net/mosatounsi',
     });
-    // Curated stations like Jawhara FM & IFM are included with branded SVG logos
     const jawhara = stations.find((s) => s.title === 'Jawhara FM');
     expect(jawhara).toBeDefined();
     expect(jawhara?.artwork.startsWith('data:image/svg+xml')).toBe(true);

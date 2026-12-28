@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FolderUp,
   Heart,
   Home,
@@ -89,6 +90,7 @@ export function AppShell({
     repeat,
     queue,
     queueIndex,
+    error,
     togglePlay,
     next,
     prev,
@@ -594,6 +596,30 @@ export function AppShell({
           >
             <div ref={mountYouTubeContainer} className="w-full h-full min-h-[180px]" />
           </div>
+
+          {/* Clean 1-tap fallback bar when a record label restricts embedding (Error 150) */}
+          {isYouTubePlayback && error && currentTrack && (
+            <div className="w-full max-w-[360px] mx-auto lg:max-w-none flex items-center justify-between gap-2 rounded-lg bg-white/[0.06] border border-white/10 px-3 py-2">
+              <a
+                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+                  `${currentTrack.artist} ${currentTrack.title}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1ed760] hover:underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open in YouTube</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => void next()}
+                className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-white"
+              >
+                Next Song
+              </button>
+            </div>
+          )}
 
           {currentTrack ? (
             <div className={isYouTubePlayback ? 'hidden lg:block space-y-4' : 'space-y-4'}>

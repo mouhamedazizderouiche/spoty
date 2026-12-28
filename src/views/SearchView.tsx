@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Play, PlusCircle, Search as SearchIcon, Sparkles, X } from 'lucide-react';
-import type { Artist, Playlist, Track, ViewRoute } from '../types/music';
+import type { Artist, Playlist, PodcastShow, Track, ViewRoute } from '../types/music';
 import { BROWSE_GENRES, FALLBACK_ARTWORK } from '../services/audiusApi';
 import { searchAllCatalogs } from '../services/musicCatalog';
+import { searchPodcasts } from '../services/podcastApi';
 import { getSmartSuggestions } from '../services/smartSearch';
 import { getRegionProfile } from '../services/regionService';
 import { useLibrary } from '../context/LibraryContext';
@@ -29,11 +30,12 @@ export function SearchView({
     setInternalQuery(val);
     onExternalQueryChange?.(val);
   };
-  const [filter, setFilter] = useState<'all' | 'full' | 'radio' | 'artists' | 'playlists'>('all');
+  const [filter, setFilter] = useState<'all' | 'full' | 'radio' | 'podcasts' | 'artists' | 'playlists'>('all');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [radioStations, setRadioStations] = useState<Track[]>([]);
+  const [podcasts, setPodcasts] = useState<PodcastShow[]>([]);
   const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -63,6 +65,7 @@ export function SearchView({
       setArtists([]);
       setPlaylists([]);
       setRadioStations([]);
+      setPodcasts([]);
       setCorrectedQuery(null);
       setLoading(false);
       return;
@@ -71,12 +74,16 @@ export function SearchView({
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true);
-      searchAllCatalogs(q, ctrl.signal, userCountry)
-        .then((res) => {
+      Promise.all([
+        searchAllCatalogs(q, ctrl.signal, userCountry),
+        searchPodcasts(q, userCountry, 16, ctrl.signal).catch(() => [] as PodcastShow[]),
+      ])
+        .then(([res, podRes]) => {
           setTracks(res.tracks);
           setArtists(res.artists);
           setPlaylists(res.playlists);
           setRadioStations(res.radioStations || []);
+          setPodcasts(podRes);
           setCorrectedQuery(res.correctedQuery || null);
           setLoading(false);
         })
@@ -160,6 +167,7 @@ export function SearchView({
                 { id: 'all', label: 'All Songs' },
                 { id: 'full', label: 'Full Tracks' },
                 { id: 'radio', label: 'Live Radio' },
+                { id: 'podcasts', label: 'Podcasts' },
                 { id: 'artists', label: 'Artists' },
                 { id: 'playlists', label: 'Playlists' },
               ] as const
@@ -310,6 +318,36 @@ export function SearchView({
               <div>
                 {radioStations.map((st, idx) => (
                   <TrackRow key={st.id} track={st} index={idx} trackList={radioStations} />
+                ))}
+              </div>
+            ))}
+
+          {filter === 'podcasts' &&
+            (podcasts.length === 0 ? (
+              <p className="text-sm text-[#b3b3b3] text-center py-12">
+                No podcasts found for &ldquo;{trimmed}&rdquo;.
+              </p>
+            ) : (
+              <div className="px-4 space-y-2">
+                {podcasts.map((show) => (
+                  <button
+                    key={show.id}
+                    type="button"
+                    onClick={() => onNavigate({ kind: 'podcast', podcast: show })}
+                    className="w-full flex items-center gap-3.5 py-2 px-2 rounded-[6px] hover:bg-white/5 text-left active:scale-[0.99] transition"
+                  >
+                    <img
+                      src={show.artwork || FALLBACK_ARTWORK}
+                      alt={show.title}
+                      className="w-12 h-12 rounded-[6px] object-cover bg-[#282828] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold text-white truncate">{show.title}</p>
+                      <p className="text-[12px] text-[#b3b3b3] truncate">
+                        Podcast • {show.author}
+                      </p>
+                    </div>
+                  </button>
                 ))}
               </div>
             ))}

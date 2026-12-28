@@ -8,7 +8,7 @@ export interface Track {
   duration: number;
   genre?: string;
   playCount?: number;
-  source: 'audius' | 'itunes' | 'deezer' | 'archive' | 'radio' | 'local';
+  source: 'audius' | 'itunes' | 'deezer' | 'archive' | 'radio' | 'podcast' | 'local';
   isPreview?: boolean;
   isLive?: boolean;
   archiveId?: string;
@@ -60,11 +60,22 @@ export interface GenreCard {
   color: string;
 }
 
+export interface PodcastShow {
+  id: string;
+  title: string;
+  author: string;
+  artwork: string;
+  feedUrl: string;
+  genre?: string;
+  episodeCount?: number;
+}
+
 export type ViewRoute =
   | { kind: 'home' }
   | { kind: 'search' }
   | { kind: 'library' }
   | { kind: 'playlist'; playlistId: string; isLocal?: boolean; initialPlaylist?: Playlist }
   | { kind: 'artist'; artistId: string; initialArtist?: Artist }
+  | { kind: 'podcast'; podcast: PodcastShow }
   | { kind: 'collection'; collection: 'liked' | 'downloads' | 'imported' | 'recent' }
   | { kind: 'genre'; genre: GenreCard };

@@ -17,6 +17,7 @@ import {
 } from '../services/audiusApi';
 import { getAnyArtistWithTracks } from '../services/musicCatalog';
 import { getTunisianHighlights, searchItunesTracks } from '../services/itunesApi';
+import { fetchPodcastEpisodes } from '../services/podcastApi';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { extractDominantColor } from '../utils/colorExtract';
@@ -83,6 +84,26 @@ export function DetailView({ route, onBack }: DetailViewProps) {
         setHeaderHex('#5b2349');
       }
       return;
+    }
+
+    if (route.kind === 'podcast') {
+      const show = route.podcast;
+      setTitle(show.title);
+      setSubtitle(`${show.author} • Podcast`);
+      setArtwork(show.artwork || FALLBACK_ARTWORK);
+      setTracks([]);
+      setLoading(true);
+      fetchPodcastEpisodes(show, 40, ctrl.signal)
+        .then((episodes) => {
+          if (ctrl.signal.aborted) return;
+          setTracks(episodes);
+          setSubtitle(`${show.author} • ${episodes.length} episodes • Free Offline Download`);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setLoading(false);
+        });
+      return () => ctrl.abort();
     }
 
     if (route.kind === 'genre') {
