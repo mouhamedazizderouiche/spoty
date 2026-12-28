@@ -7,7 +7,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Enable native iOS background audio & playback even when hardware mute switch is on
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.allowAirPlay, .allowBluetooth])
+            try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
         } catch {
             print("Spoty AVAudioSession error: \(error)")

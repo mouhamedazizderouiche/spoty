@@ -28,34 +28,25 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Sync Capacitor iOS project
-        run: npx cap sync ios
-
-      - name: Build unsigned iOS App (.app)
+      - name: Clean Windows symlinks and sync Capacitor iOS
         run: |
-          if [ -d "ios/App/App.xcworkspace" ]; then
-            xcodebuild \
-              -workspace ios/App/App.xcworkspace \
-              -scheme App \
-              -configuration Release \
-              -sdk iphoneos \
-              -derivedDataPath build \
-              CODE_SIGN_IDENTITY="" \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGNING_ALLOWED=NO \
-              build
-          else
-            xcodebuild \
-              -project ios/App/App.xcodeproj \
-              -scheme App \
-              -configuration Release \
-              -sdk iphoneos \
-              -derivedDataPath build \
-              CODE_SIGN_IDENTITY="" \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGNING_ALLOWED=NO \
-              build
-          fi
+          rm -rf ios/App/CapApp-SPM/symlinks
+          mkdir -p ios/App/CapApp-SPM/symlinks
+          npx cap sync ios
+          ls -la ios/App/CapApp-SPM/symlinks
+
+      - name: Resolve Swift packages & build unsigned iOS App (.app)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
 
       - name: Package Spoty-iOS.ipa
         run: |
