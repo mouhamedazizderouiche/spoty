@@ -1,25 +1,32 @@
-# Spoty — Spotify-Style Music & Offline PWA for iPhone
+# Spoty — Spotify-Style Music Player (iOS Native IPA & PWA)
 
-An installable iPhone & Web Progressive Web App styled after Spotify, powered by the free **Audius Public API** (full-length tracks, zero API keys required) with **IndexedDB offline downloads**, **Save MP3 to iPhone Files**, and **local MP3/M4A import**.
+A Spotify-styled music streaming & offline player for iPhone and Desktop featuring a **4K ambient 2D canvas UI**, **2D Spinning Vinyl mode**, **Smart Fuzzy / Arabizi Search**, **Automatic Country Detection**, **LRCLIB Live Synced Lyrics**, **YouTube Full-Song Mode**, **Audius & Internet Archive full MP3s**, **24/7 Live Radio**, and **IndexedDB Offline Downloads**.
 
-## Features
-- **Spotify Dark Design:** `#121212` canvas, `#1f1f1f` surfaces, `#1ed760` green accents, dynamic album-art gradients, mobile bottom tab bar (`Home`, `Search`, `Your Library`), persistent mini-player, full-screen Now Playing sheet, and adaptive desktop sidebar.
-- **Full-Length Streaming:** Trending tracks, Underground hits, Popular Playlists, Genre browsing, Artist pages, and live Search via `https://api.audius.co/v1`.
-- **Offline Downloads on iPhone:** One-tap track or playlist download stored persistently in IndexedDB (`spoty-db`), playable in Airplane Mode with Offline Mode toggle, storage meter, and **Save MP3 to iPhone Files**.
-- **Local Music Import:** Import `.mp3`, `.m4a`, `.wav`, or `.ogg` files directly from your iPhone Files app into Your Library.
-- **Playback Controls:** Shuffle, Repeat (`Off` / `All` / `One`), interactive scrubber, Up Next Queue, Sleep Timer, Playback Speed (`0.75x–2x`), and iOS Lock Screen controls via Media Session API.
+## Install Directly on iPhone as a Native `.ipa` App (From Windows)
 
-## Run Locally (Wi-Fi Testing)
+Because iOS `.ipa` files must be compiled by macOS Xcode, this repo includes a ready-to-run **GitHub Actions cloud Mac workflow** (`.github/workflows/build-ios-ipa.yml`):
+
+1. **Push this folder to a GitHub repository** (public or private — GitHub gives free macOS build minutes):
+   ```bash
+   git remote add origin https://github.com/<your-username>/spoty.git
+   git push -u origin master
+   ```
+2. Open your repo on GitHub → click the **Actions** tab → click **Build iOS IPA (Spoty)** → wait ~3–4 minutes → download the **`Spoty-iOS-IPA`** artifact and unzip **`Spoty-iOS.ipa`**.
+3. On your Windows PC, install **[Sideloadly](https://sideloadly.io/)** (or **AltStore**) and plug your iPhone in via USB.
+4. Drag **`Spoty-iOS.ipa`** into Sideloadly, enter your Apple ID, and click **Start**.
+5. On your iPhone, go to **Settings → General → VPN & Device Management** → tap your Apple ID → **Trust**.
+6. Open **Spoty** directly from your iPhone Home Screen! Go to **Your Library** and paste your free **YouTube Data API v3 key** to enable full-length playback for all songs.
+
+*(Note: With a free Apple ID, Apple requires refreshing sideloaded apps every 7 days in Sideloadly/AltStore — Sideloadly supports automatic Wi-Fi refresh!)*
+
+## Alternative: Permanent No-Expiry Home Screen App (PWA via HTTPS)
+1. Run `npm run build` (outputs to `dist/`).
+2. Drag and drop `dist/` onto [app.netlify.com/drop](https://app.netlify.com/drop) (or deploy to Vercel).
+3. Open the HTTPS link in iPhone **Safari → Share → Add to Home Screen → Add**.
+
+## Local Development
 ```bash
 npm install
 npm run dev
+npm test
 ```
-Open the Network URL printed by Vite (e.g. `http://192.168.x.x:5173`) on your iPhone connected to the same Wi-Fi.
-
-## Install on iPhone as a Standalone Offline App (Recommended)
-iOS requires **HTTPS** to enable Service Worker offline caching for Home Screen apps:
-1. Build the static bundle: `npm run build` (outputs to `dist/`).
-2. Deploy `dist/` for free to **Vercel** (`npx vercel --prod`), **Netlify Drop** (`app.netlify.com/drop`), or **Cloudflare Pages**.
-3. Open your HTTPS link in **Safari** on iPhone.
-4. Tap **Share** (box with arrow) → **Add to Home Screen** → **Add**.
-5. Launch **Spoty** from your Home Screen — download your favorite tracks and toggle **Offline Mode** in Your Library to listen anywhere!

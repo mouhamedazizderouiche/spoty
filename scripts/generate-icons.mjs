@@ -96,5 +96,6 @@ const outDir = path.resolve('public/icons');
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, 'icon-192.png'), generateIcon(192));
 fs.writeFileSync(path.join(outDir, 'icon-512.png'), generateIcon(512));
+fs.writeFileSync(path.join(outDir, 'icon-1024.png'), generateIcon(1024));
 fs.writeFileSync(path.join(outDir, 'apple-touch-icon.png'), generateIcon(180));
-console.log('Generated PWA icons in public/icons');
+console.log('Generated PWA & iOS 1024px icons in public/icons');
