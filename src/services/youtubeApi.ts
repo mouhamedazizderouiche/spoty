@@ -148,6 +148,60 @@ function isUnwantedVideo(
   return false;
 }
 
+function extractPrimaryArtist(artist: string): string {
+  return artist
+    .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b|\bx\b|\/)\s*/i)[0]
+    .trim();
+}
+
+function hasWholeWord(normHaystack: string, token: string): boolean {
+  if (!token) return false;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`).test(normHaystack);
+}
+
+function matchesPrimaryArtist(
+  normVideoTitle: string,
+  normChannel: string,
+  requestedArtist: string
+): { matched: boolean; inChannel: boolean; inTitle: boolean } {
+  const primary = extractPrimaryArtist(requestedArtist) || requestedArtist;
+  const normArtist = normalizeMatchText(primary);
+  if (!normArtist) return { matched: false, inChannel: false, inTitle: false };
+
+  const compactArtist = normArtist.replace(/\s+/g, '');
+  const compactChannel = normChannel.replace(/\s+/g, '');
+  const compactTitle = normVideoTitle.replace(/\s+/g, '');
+
+  // Exact full artist match (handles both "Young Rz" and "YoungRz")
+  const exactInChannel =
+    hasWholeWord(normChannel, normArtist) ||
+    (compactArtist.length >= 4 && compactChannel.includes(compactArtist));
+  const exactInTitle =
+    hasWholeWord(normVideoTitle, normArtist) ||
+    (compactArtist.length >= 4 && compactTitle.includes(compactArtist));
+
+  if (exactInChannel || exactInTitle) {
+    return { matched: true, inChannel: exactInChannel, inTitle: exactInTitle };
+  }
+
+  // Otherwise EVERY token of the primary artist must appear as a whole word
+  // (prevents "Young Rz" from EVER matching "Young Say", or "Lil Baby" from matching "Lil Wayne")
+  const tokens = normArtist.split(' ').filter((w) => w.length >= 2);
+  if (tokens.length === 0) return { matched: false, inChannel: false, inTitle: false };
+
+  const normCombined = `${normVideoTitle} ${normChannel}`;
+  const allTokensInChannel = tokens.every((t) => hasWholeWord(normChannel, t));
+  const allTokensInTitle = tokens.every((t) => hasWholeWord(normVideoTitle, t));
+  const allTokensCombined = tokens.every((t) => hasWholeWord(normCombined, t));
+
+  return {
+    matched: allTokensCombined,
+    inChannel: allTokensInChannel,
+    inTitle: allTokensInTitle,
+  };
+}
+
 /**
  * Verify and score a YouTube candidate strictly against the requested artist, song title,
  * and studio track duration. Returns null if the video is a reaction, wrong song, or wrong artist.
@@ -165,34 +219,26 @@ function scoreCandidateMatch(
 
   const normVideoTitle = normalizeMatchText(candidate.title);
   const normChannel = normalizeMatchText(candidate.channelTitle);
-  const normCombined = `${normVideoTitle} ${normChannel}`;
 
   const cleanRequestedTitle = stripTrackDecorations(requestedTitle) || requestedTitle;
   const normReqTitle = normalizeMatchText(cleanRequestedTitle);
-  const normReqArtist = normalizeMatchText(requestedArtist);
 
-  // 1. Mandatory Song Title match
+  // 1. Mandatory Song Title match (100% of tokens for 1-2 word titles, >=75% for longer titles)
   const titleTokens = extractKeyTokens(cleanRequestedTitle);
   const exactTitleHit = normReqTitle.length >= 2 && normVideoTitle.includes(normReqTitle);
   let titleMatchedCount = 0;
   for (const tok of titleTokens) {
-    if (normVideoTitle.includes(tok)) titleMatchedCount++;
+    if (hasWholeWord(normVideoTitle, tok)) titleMatchedCount++;
   }
   const titleRatio = titleTokens.length > 0 ? titleMatchedCount / titleTokens.length : 0;
-  if (!exactTitleHit && titleRatio < 0.6) {
+  const minTitleRatio = titleTokens.length <= 2 ? 1.0 : 0.75;
+  if (!exactTitleHit && titleRatio < minTitleRatio) {
     return null;
   }
 
-  // 2. Mandatory Artist match (must appear in either the video title or channel name)
-  const artistTokens = extractKeyTokens(requestedArtist);
-  const exactArtistInChannel = normReqArtist.length >= 2 && normChannel.includes(normReqArtist);
-  const exactArtistInTitle = normReqArtist.length >= 2 && normVideoTitle.includes(normReqArtist);
-  let artistMatchedCount = 0;
-  for (const tok of artistTokens) {
-    if (normCombined.includes(tok)) artistMatchedCount++;
-  }
-  const artistRatio = artistTokens.length > 0 ? artistMatchedCount / artistTokens.length : 0;
-  if (!exactArtistInChannel && !exactArtistInTitle && artistRatio < 0.5) {
+  // 2. Mandatory Primary Artist match (ALL words of the primary artist must match!)
+  const artistMatch = matchesPrimaryArtist(normVideoTitle, normChannel, requestedArtist);
+  if (!artistMatch.matched) {
     return null;
   }
 
@@ -218,9 +264,9 @@ function scoreCandidateMatch(
   if (exactTitleHit) score += 60;
   else score += Math.round(titleRatio * 45);
 
-  if (exactArtistInChannel) score += 80;
-  else if (exactArtistInTitle) score += 50;
-  else score += Math.round(artistRatio * 35);
+  if (artistMatch.inChannel) score += 80;
+  else if (artistMatch.inTitle) score += 50;
+  else score += 30;
 
   const rawTitleLower = candidate.title.toLowerCase();
   const rawChannelLower = candidate.channelTitle.toLowerCase();
@@ -411,9 +457,10 @@ export async function searchYouTubeVideoIds(
   }
 
   const cleanTitle = stripTrackDecorations(title) || title;
-  // Pass 1: clean artist + song query to get exact official audio / official clip / Topic first
+  const primaryArtist = extractPrimaryArtist(artist) || artist;
+  // Pass 1: quote the primary artist name so YouTube returns the EXACT artist (e.g. "Young Rz" not "Young Say")
   let result = await runYouTubeSearchQuery(
-    `${artist} ${cleanTitle}`,
+    `"${primaryArtist}" "${cleanTitle}"`,
     title,
     artist,
     trimmedKey,
@@ -424,10 +471,10 @@ export async function searchYouTubeVideoIds(
     signal
   );
 
-  // If Pass 1 returned zero verified matches (e.g. only reactions/shorts), immediately try audio/lyrics query
+  // If exact quoted query returned 0 matches (e.g. channel spells "YoungRz" without space), try unquoted with strict filter
   if (!result.error && result.videoIds.length === 0) {
     result = await runYouTubeSearchQuery(
-      `${artist} ${cleanTitle} official audio OR lyrics OR paroles`,
+      `${primaryArtist} ${cleanTitle}`,
       title,
       artist,
       trimmedKey,
@@ -464,8 +511,9 @@ export async function searchYouTubeFallbackVideoIds(
   }
 
   const cleanTitle = stripTrackDecorations(title) || title;
+  const primaryArtist = extractPrimaryArtist(artist) || artist;
   return runYouTubeSearchQuery(
-    `${artist} ${cleanTitle} paroles OR lyrics OR audio`,
+    `"${primaryArtist}" ${cleanTitle} paroles OR lyrics OR audio`,
     title,
     artist,
     trimmedKey,

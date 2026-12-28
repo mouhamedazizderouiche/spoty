@@ -151,4 +151,35 @@ describe('youtubeApi', () => {
     );
     expect(res.videoIds).toEqual(['freshParoles']);
   });
+
+  it('never matches a different artist who only shares a prefix (e.g. Young Say vs Young Rz)', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              { id: { videoId: 'youngSay' }, snippet: { title: 'Young Say - Mi Vida (Video Oficial)', channelTitle: 'Young Say' } },
+              { id: { videoId: 'youngThug' }, snippet: { title: 'Young Thug - Mi Vida', channelTitle: 'Young Thug' } },
+              { id: { videoId: 'realYoungRz' }, snippet: { title: 'YoungRz - Mi Vida (Official Audio)', channelTitle: 'YoungRz' } },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              { id: 'youngSay', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M44S' } },
+              { id: 'youngThug', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M44S' } },
+              { id: 'realYoungRz', status: { embeddable: true, privacyStatus: 'public' }, contentDetails: { duration: 'PT3M44S' } },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const res = await searchYouTubeVideoIds('Mi Vida', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 224);
+    expect(res.videoIds).toEqual(['realYoungRz']);
+  });
 });
