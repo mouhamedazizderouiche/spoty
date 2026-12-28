@@ -27,6 +27,7 @@ public final class SpotyBridgeViewController: CAPBridgeViewController, WKScriptM
     private var ytWebView: WKWebView?
     private var ytPageLoaded = false
     private var pendingVideoId: String?
+    private var pendingForceRecreate = false
     private var pendingVolume: Int?
     private var pendingRate: Double?
 
@@ -117,6 +118,7 @@ public final class SpotyBridgeViewController: CAPBridgeViewController, WKScriptM
                     let safeId = self.sanitizeVideoId(vid)
                     guard !safeId.isEmpty else { return }
                     self.pendingVideoId = safeId
+                    self.pendingForceRecreate = (dict["forceRecreate"] as? NSNumber)?.boolValue ?? false
                     if let vol = (dict["volume"] as? NSNumber)?.intValue {
                         self.pendingVolume = vol
                     }
@@ -124,7 +126,7 @@ public final class SpotyBridgeViewController: CAPBridgeViewController, WKScriptM
                         self.pendingRate = rate
                     }
                     if self.ytPageLoaded {
-                        self.loadVideoInPlayer(safeId)
+                        self.loadVideoInPlayer(safeId, forceRecreate: self.pendingForceRecreate)
                     }
                 }
             case "play":
@@ -171,10 +173,11 @@ public final class SpotyBridgeViewController: CAPBridgeViewController, WKScriptM
         }
     }
 
-    private func loadVideoInPlayer(_ safeId: String) {
+    private func loadVideoInPlayer(_ safeId: String, forceRecreate: Bool = false) {
         let vol = pendingVolume ?? 100
         let rate = pendingRate ?? 1.0
-        let js = "window.__spotyLoad && window.__spotyLoad('\(safeId)', \(vol), \(rate));"
+        let recreateFlag = forceRecreate ? "true" : "false"
+        let js = "window.__spotyLoad && window.__spotyLoad('\(safeId)', \(vol), \(rate), \(recreateFlag));"
         ytWebView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
@@ -254,10 +257,10 @@ public final class SpotyBridgeViewController: CAPBridgeViewController, WKScriptM
               }, 300);
             }
 
-            function createOrLoad(vid) {
+            function createOrLoad(vid, forceRecreate) {
               pendingId = vid;
               if (!window.YT || !window.YT.Player) return;
-              if (player && ready && typeof player.loadVideoById === 'function') {
+              if (!forceRecreate && player && ready && typeof player.loadVideoById === 'function') {
                 player.loadVideoById(vid);
                 player.setVolume(pendingVol);
                 player.setPlaybackRate(pendingRate);
@@ -321,10 +324,10 @@ public final class SpotyBridgeViewController: CAPBridgeViewController, WKScriptM
               }
             }
 
-            window.__spotyLoad = function(vid, vol, rate) {
+            window.__spotyLoad = function(vid, vol, rate, forceRecreate) {
               if (typeof vol === 'number') pendingVol = vol;
               if (typeof rate === 'number') pendingRate = rate;
-              createOrLoad(vid);
+              createOrLoad(vid, Boolean(forceRecreate));
             };
             window.__spotyPlay = function() {
               if (player && ready) player.playVideo();

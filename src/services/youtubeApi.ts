@@ -24,6 +24,9 @@ interface VideoDetailItem {
   };
   contentDetails?: {
     duration?: string;
+    contentRating?: {
+      ytRating?: string;
+    };
     regionRestriction?: {
       allowed?: string[];
       blocked?: string[];
@@ -360,6 +363,8 @@ async function verifyAndRankCandidates(
           if (!id) continue;
           if (v.status?.embeddable === false) continue;
           if (v.status?.privacyStatus && v.status.privacyStatus !== 'public') continue;
+          // Age-restricted rap/music videos ALWAYS throw Error 150 in unauthenticated embeds
+          if (v.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted') continue;
           if (isRegionBlocked(v, countryCode)) continue;
           const prev = candidateMap.get(id);
           const parsedViews = v.statistics?.viewCount ? Number(v.statistics.viewCount) : undefined;

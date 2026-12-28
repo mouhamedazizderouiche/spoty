@@ -326,8 +326,12 @@ export function PlayerProvider({
     [onPlayerError, stopYouTube]
   );
 
+  const startYouTubeVideoRef = useRef<(videoId: string, forceRecreate?: boolean) => Promise<void>>(
+    async () => {}
+  );
+
   const startYouTubeVideo = useCallback(
-    async (videoId: string) => {
+    async (videoId: string, forceRecreate = false) => {
       ytPendingVideoRef.current = videoId;
 
       // Native iOS WKWebView path (uses official https://com.spoty.music baseURL Referer)
@@ -338,6 +342,7 @@ export function PlayerProvider({
         bridge.postMessage({
           action: 'load',
           videoId,
+          forceRecreate,
           volume: Math.round(volumeRef.current * 100),
           rate: playbackRateRef.current,
         });
@@ -361,6 +366,7 @@ export function PlayerProvider({
       };
 
       if (
+        !forceRecreate &&
         ytPlayerRef.current &&
         ytReadyRef.current &&
         typeof ytPlayerRef.current.loadVideoById === 'function' &&
@@ -445,7 +451,10 @@ export function PlayerProvider({
               }
             },
             onError: (ev: { data: number; target: YTPlayerInstance }) => {
-              handleYouTubeError(ev.data, (nextVid) => ev.target.loadVideoById(nextVid));
+              // Always destroy & recreate a fresh YT.Player on Error 150 so a stale errored session never sticks
+              handleYouTubeError(ev.data, (nextVid) => {
+                void startYouTubeVideoRef.current(nextVid, true);
+              });
             },
           },
         });
@@ -467,6 +476,7 @@ export function PlayerProvider({
     },
     [handleYouTubeError, playbackRate, syncNativeYouTubeFrame, volume]
   );
+  startYouTubeVideoRef.current = startYouTubeVideo;
 
   // Listen to native iOS WKWebView YouTube player events & keep its overlay frame synced
   useEffect(() => {
@@ -515,6 +525,7 @@ export function PlayerProvider({
           bridge.postMessage({
             action: 'load',
             videoId: nextVid,
+            forceRecreate: true,
             volume: Math.round(volumeRef.current * 100),
             rate: playbackRateRef.current,
           });

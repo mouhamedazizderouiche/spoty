@@ -233,4 +233,46 @@ describe('youtubeApi', () => {
     const res = await searchYouTubeVideoIds('Mi Vida', 'Young Rz', 'AIzaTestKey123', undefined, 'TN', 224);
     expect(res.videoIds[0]).toBe('officialArtistClip');
   });
+
+  it('skips age-restricted videos (ytAgeRestricted) that always trigger Error 150 in embeds', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              { id: { videoId: 'ageGatedClip' }, snippet: { title: 'PNL - Au DD (Clip Officiel)', channelTitle: 'PNL' } },
+              { id: { videoId: 'cleanAudio' }, snippet: { title: 'Au DD', channelTitle: 'PNL - Topic' } },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'ageGatedClip',
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: {
+                  duration: 'PT4M06S',
+                  contentRating: { ytRating: 'ytAgeRestricted' },
+                },
+                statistics: { viewCount: '250000000' },
+              },
+              {
+                id: 'cleanAudio',
+                status: { embeddable: true, privacyStatus: 'public' },
+                contentDetails: { duration: 'PT4M06S' },
+                statistics: { viewCount: '20000000' },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const res = await searchYouTubeVideoIds('Au DD', 'PNL', 'AIzaTestKey123', undefined, 'TN', 246);
+    expect(res.videoIds).toEqual(['cleanAudio']);
+  });
 });
